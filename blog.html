@@ -85,6 +85,14 @@
             opacity: 1;
             text-shadow: none;
         }
+        .nav-buttons {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+        }
+        .nav-buttons .home-button {
+            position: static;
+        }
         .scripture {
             color: #4A6B4A;
             text-shadow: none;
@@ -124,12 +132,12 @@
             40% { opacity: 1; }
         }
         
-
+ 
         .load-more-sentinel {
             height: 20px;
             margin: 20px 0;
         }
-
+ 
         /* Mobile viewport pls work */
         @media (max-width: 768px) {
             .title {
@@ -146,6 +154,10 @@
                 top: 15px;
                 right: 15px;
             }
+            .nav-buttons {
+                top: 15px;
+                right: 15px;
+            }
             .blog-title {
                 font-size: 1.2rem;
             }
@@ -153,7 +165,7 @@
                 height: auto;
             }
         }
-
+ 
         @media (max-width: 480px) {
             .title {
                 font-size: 1.5rem;
@@ -169,6 +181,10 @@
                 top: 10px;
                 right: 10px;
             }
+            .nav-buttons {
+                top: 10px;
+                right: 10px;
+            }
             .blog-title {
                 font-size: 1.1rem;
             }
@@ -178,7 +194,7 @@
 <body>
     <div class="header">
         <h1 class="title">INTERNET MONARCH - BLOG</h1>
-        <a href="index.html" class="home-button">[HOME]</a>
+        <div class="nav-buttons"><a href="archived-blogs.html" class="home-button">[ARCHIVE]</a><a href="index.html" class="home-button">[HOME]</a></div>
     </div>
     <div class="blog-container" id="blogContainer">
        
@@ -191,47 +207,47 @@
 > The song and the universe are equal. Thousands of dancers moving in unison, moving like an endless song.
             </div>
         </div>
-
+ 
         <div class="blog-post" style="animation-delay: 0.3s">
             <div class="blog-title">ENTRY 002</div>
             <div class="blog-date">00-00-0000</div>
             <div class="blog-content">
 > Something I found online.
 > It fits my mindset well, I think.
-
+ 
 <video class="blog-video" controls preload="none" loading="lazy">
   <source src="media/videos/Nigggaaaa.mp4" type="video/mp4">
 </video>
-
+ 
 > Sonder?.
             </div>
         </div>
-
+ 
         <div class="blog-post" style="animation-delay: 0.5s">
             <div class="blog-title">ENTRY 003</div>
             <div class="blog-date">00-00-0000</div>
             <div class="blog-content">
 > TouchDesign.
 > .
-
+ 
 <video class="blog-video" controls preload="none" loading="lazy">
   <source src="media/videos/WhiteVid.mp4" type="video/mp4">
 </video>
-
+ 
 > .
             </div>
         </div>
-
+ 
         <div class="blog-post" style="animation-delay: 0.7s">
             <div class="blog-title">ENTRY 004</div>
             <div class="blog-date">00-00-0000</div>
             <div class="blog-content">
 > Beginning, Equilibrium, End.
 > Coming at ya fast.
-
+ 
 <img class="blog-image" src="media/images/Eyes.jpg" alt="Emotional eyes" loading="lazy">
-
-
+ 
+ 
 > .
             </div>
         </div>
@@ -245,7 +261,7 @@
 > Now I am the ball and I must keep moving thorugh it all. Always.
             </div>
         </div>
-
+ 
                 <div class="blog-post" style="animation-delay: 1.1s">
             <div class="blog-title">ENTRY 006</div>
             <div class="blog-date">17-06-2024</div>
@@ -288,11 +304,11 @@
             <div class="blog-content">
 > TouchDesign again.
 > nostalgia of a past that was more futuristic than the present.
-
+ 
 <video class="blog-video" controls preload="none" loading="lazy">
   <source src="media/videos/Oldspace.mp4" type="video/mp4">
 </video>
-
+ 
 > www.*****.com
             </div>
         </div>
@@ -305,7 +321,7 @@
 > Didn't stop then and won't stop now.
             </div>
         </div>
-
+ 
                 <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 012</div>
             <div class="blog-date">25-02-2026</div>
@@ -315,7 +331,7 @@
 > Maybe the time is coming closer for me to hop offline and focus on real life.
             </div>
         </div>
-
+ 
                         <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 013</div>
             <div class="blog-date">14-03-2026</div>
@@ -325,7 +341,7 @@
 > Maybe this is proof that if you want something and are wiling to work for it, then it can happen sooner.
             </div>
         </div>
-
+ 
         
                         <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 014</div>
@@ -336,7 +352,7 @@
 > Your subjective perception is personal and malleable, not fixed truth.
             </div>
         </div>
-
+ 
                        <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 015</div>
             <div class="blog-date">05-04-2026</div>
@@ -347,7 +363,7 @@
             </div>
         </div>
         
-
+ 
                            <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 016</div>
             <div class="blog-date">19-05-2026</div>
@@ -357,7 +373,7 @@
 > Unless of course, this is not a real world and we are not alive.
             </div>
         </div>
-
+ 
                               <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 017</div>
             <div class="blog-date">05-06-2026</div>
@@ -368,7 +384,7 @@
 > I also cannot fathom working in this shit hospitality job for the rest of my life. If i fail this one I might just leave tbh.                
             </div>
         </div>
-
+ 
                                       <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 018</div>
             <div class="blog-date">31-08-2026</div>
@@ -379,7 +395,7 @@
 > Ape updates are coming few and far between but this site stays true to me.            
             </div>
         </div>
-
+ 
                                      <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 019</div>
             <div class="blog-date">01-11-2026</div>
@@ -390,7 +406,7 @@
 > Updates semi-often..          
             </div>
         </div>
-
+ 
                                               <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 020</div>
             <div class="blog-date">27-11-2026</div>
@@ -402,7 +418,7 @@
 > Total hits - 12,000. Total Signal Enquiries: 237. Multiple requests for more "scribbles" and some semi chill people connected with.
             </div>
         </div>
-
+ 
                                                       <div class="blog-post" style="animation-delay: 0.9s">
             <div class="blog-title">ENTRY 021</div>
             <div class="blog-date">4-12-2026</div>
@@ -415,17 +431,17 @@
             </div>
         </div>
         
-
+ 
         <div class="load-more-sentinel" id="loadMoreSentinel"></div>
         
-
+ 
         <div class="loading-indicator" id="loadingIndicator">
             > Loading more entries<span class="loading-dots">...</span>
         </div>
     </div>
-
+ 
     <script>
-
+ 
         const scriptures = [
             "> <span class='scripture'>\"There is surely a future hope for you, and your hope will not be cut off.\"</span>",
             "> <span class='scripture'>— Proverbs 23:18</span>",
@@ -433,8 +449,8 @@
             "> <span class='scripture'>\"For I know the plans I have for you, declares the LORD, plans for welfare and not for evil, to give you a future and a hope.\"</span>",
             "> <span class='scripture'>— Jeremiah 29:11</span>"
         ];
-
-
+ 
+ 
         let currentPage = 0;
         const postsPerPage = 10;
         const totalPosts = 200;
@@ -443,8 +459,8 @@
         const blogContainer = document.getElementById('blogContainer');
         const loadingIndicator = document.getElementById('loadingIndicator');
         const sentinel = document.getElementById('loadMoreSentinel');
-
-
+ 
+ 
         function generateBlogPosts(page) {
             const startIndex = page * postsPerPage;
             const endIndex = Math.min(startIndex + postsPerPage, totalPosts);
@@ -473,8 +489,8 @@ ${scriptures.join('\n')}
             
             return posts;
         }
-
-
+ 
+ 
         function loadMorePosts() {
             if (isLoading || (currentPage * postsPerPage) >= (totalPosts - 5)) {
                 return;
@@ -483,11 +499,11 @@ ${scriptures.join('\n')}
             isLoading = true;
             loadingIndicator.classList.add('visible');
             
-
+ 
             setTimeout(() => {
                 const newPosts = generateBlogPosts(currentPage);
                 
-
+ 
                 newPosts.forEach(postHTML => {
                     const tempDiv = document.createElement('div');
                     tempDiv.innerHTML = postHTML;
@@ -499,15 +515,15 @@ ${scriptures.join('\n')}
                 isLoading = false;
                 loadingIndicator.classList.remove('visible');
                 
-
+ 
                 if ((currentPage * postsPerPage) >= (totalPosts - 5)) {
                     sentinel.style.display = 'none';
                     loadingIndicator.style.display = 'none';
                 }
             }, 800); 
         }
-
-
+ 
+ 
         const observer = new IntersectionObserver((entries) => {
             if (entries[0].isIntersecting) {
                 loadMorePosts();
@@ -516,11 +532,11 @@ ${scriptures.join('\n')}
             threshold: 0.1,
             rootMargin: '100px'
         });
-
-
+ 
+ 
         observer.observe(sentinel);
-
-
+ 
+ 
         const videoObserver = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
                 if (entry.isIntersecting) {
@@ -535,24 +551,25 @@ ${scriptures.join('\n')}
             threshold: 0.1,
             rootMargin: '200px'
         });
-
-
+ 
+ 
         document.querySelectorAll('video').forEach(video => {
             videoObserver.observe(video);
         });
-
-
+ 
+ 
         function observeNewVideos(container) {
             const videos = container.querySelectorAll('video[preload="none"]');
             videos.forEach(video => {
                 videoObserver.observe(video);
             });
         }
-
-
+ 
+ 
         loadMorePosts();
-
+ 
         window.scrollTo(0, 0);
     </script>
 </body>
 </html>
+ 
