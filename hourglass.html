@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOURGLASS</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px/1.5 Consolas, Menlo, monospace; }
+  main { width: min(96vw, calc(100vh * 1440 / 954)); }
+  a.home { position: fixed; top: 16px; left: 16px; z-index: 1; color: #bbb; text-decoration: none; letter-spacing: .05em; }
+  a.home:hover { color: #fff; }
+  canvas { display: block; width: 100%; aspect-ratio: 1440 / 954; background: #020203; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<a class="home" href="shapes.html">[SHAPES]</a>
+<main>
+  <canvas id="c" width="1440" height="954" role="img" tabindex="0" aria-label="ASCII hourglass filled with falling sand: drag to turn it, tap or press Enter to flip it, hold to run time backwards"></canvas>
+</main>
+<script>
+const W = 240, H = 106, N = W * H, CW = 6, CH = 9, ASPECT = W * CW / (H * CH), ZOOM = 2.1;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dbg = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+ 
+const RAMP = " .:-=+*x%#&$8MW@", GL = RAMP + "|/\\o()<", gi = c => GL.indexOf(c);
+const G_RAY = [gi('-'), gi('/'), gi('|'), gi('\\')];
+const GA = new Uint8Array(GL.length * CW * CH);
+{
+  const atlas = Object.assign(document.createElement('canvas'), { width: GL.length * CW, height: CH }), a = atlas.getContext('2d', { willReadFrequently: true });
+  a.font = `bold ${CH - 1}px Consolas, Menlo, monospace`; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillStyle = '#fff';
+  [...GL].forEach((g, i) => a.fillText(g, i * CW + CW / 2, CH / 2 + 1, CW));
+  const px = a.getImageData(0, 0, atlas.width, CH).data;
+  for (let g = 0; g < GL.length; g++) for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) GA[(g * CH + y) * CW + x] = px[(y * atlas.width + g * CW + x) * 4 + 3];
+}
+const small = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const frame = ctx.createImageData(cv.width, cv.height), f32 = new Uint32Array(frame.data.buffer);
+const lightC = small(W, H), lctx = lightC.getContext('2d'), light = lctx.createImageData(W, H);
+const bloom = small(cv.width >> 2, cv.height >> 2), bctx = bloom.getContext('2d');
+const gl = new Uint8Array(N), prevG = new Uint8Array(N), lum = new Uint8Array(N);
+ 
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+ 
+const HH = 0.74, NECK = 0.033, BULB = 0.43;
+const halfW = y => { const a = Math.abs(y) / HH; return a > 1 ? 0 : NECK + (BULB - NECK) * Math.pow(Math.sin(Math.min(1, a / 0.72) * Math.PI / 2), 1.6) * (1 - 0.28 * ss(0.72, 1, a)); };
+const S = 0.016, GW = 60, GH = 94;
+const open = new Uint8Array(GW * GH), sand = new Uint8Array(GW * GH), moved = new Uint8Array(GW * GH), heat = new Float32Array(GW * GH);
+const lx_ = i => (i + 0.5 - GW / 2) * S, ly_ = j => (j + 0.5 - GH / 2) * S;
+for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) open[j * GW + i] = Math.abs(lx_(i)) < halfW(ly_(j)) - 0.006 ? 1 : 0;
+let total = 0;
+for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+  const c = j * GW + i, y = ly_(j);
+  if (open[c] && y > 0 && y < 0.5) { sand[c] = 1 + (Math.random() * 255 | 0) % 250; total++; }
+}
+const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+ 
+let pass = 0; 
+function step(gx, gy) {
+  moved.fill(0); pass = Math.min(2, pass + 0.5);
+  const oct = (Math.atan2(gy, gx) / (Math.PI / 4) + 8) % 8, base = Math.floor(oct), fr = oct - base;
+  const flipX = gx > 0.01 || (Math.abs(gx) <= 0.01 && Math.random() < 0.5);
+  for (let jj = 0; jj < GH; jj++) {
+    const j = gy > 0 ? GH - 1 - jj : jj;
+    for (let ii = 0; ii < GW; ii++) {
+      const i = flipX ? GW - 1 - ii : ii, c = j * GW + i;
+      if (!sand[c] || moved[c]) continue;
+      const d = (base + (Math.random() < fr ? 1 : 0)) % 8, side = Math.random() < 0.5 ? 1 : 7;
+      for (const k of [d, (d + side) % 8, (d + 8 - side) % 8]) {
+        const x = i + DIRS[k][0], y = j + DIRS[k][1], n = y * GW + x;
+        if (x < 0 || x >= GW || y < 0 || y >= GH || !open[n] || sand[n]) continue;
+        if ((j < GH / 2) !== (y < GH / 2)) { if (pass < 1) continue; pass--; }
+        sand[n] = sand[c]; sand[c] = 0; moved[n] = 1; heat[n] = 1; break;
+      }
+    }
+  }
+}
+ 
+function stir(px, py, force) {
+  const ci = Math.round(px / S + GW / 2 - 0.5), cj = Math.round(py / S + GH / 2 - 0.5);
+  for (let dj = -5; dj <= 5; dj++) for (let di = -5; di <= 5; di++) {
+    const i = ci + di, j = cj + dj;
+    if (i < 0 || i >= GW || j < 0 || j >= GH || di * di + dj * dj > 25 || Math.random() > force) continue;
+    const c = j * GW + i; if (!sand[c]) continue;
+    const x = i + Math.sign(di) + (Math.random() * 3 | 0) - 1, y = j + Math.sign(dj) + (Math.random() * 3 | 0) - 1, n = y * GW + x;
+    if (x >= 0 && x < GW && y >= 0 && y < GH && open[n] && !sand[n]) { sand[n] = sand[c]; sand[c] = 0; heat[n] = 1; }
+  }
+}
+ 
+
+function shade(t, th, spin, rev, burst, frac) {
+  const c = Math.cos(th), s = Math.sin(th), CWL = ZOOM * ASPECT / W, CHL = ZOOM / H;
+  const sway = 0.025 * Math.sin(spin), posts = [[-0.5 - sway, 1], [0.5 - sway, 1], [sway * 7, -1]]; 
+  const e = light.data;
+  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
+    const vx = (x + 0.5 - W / 2) * CWL, vy = (H / 2 - y - 0.5) * CHL;
+    const px = c * vx + s * vy, py = -s * vx + c * vy, ay = Math.abs(py), ax = Math.abs(px);
+    let L = 0, g = -1, em = 0;
+ 
+
+    const dist = Math.hypot(vx, vy), turn = (Math.atan2(vx, vy) / 6.2832 + 1) % 1;
+    if (dist > 0.955 && dist < 1.035) {
+      const m = turn * 60, k = Math.round(m) % 60, major = k % 5 === 0;
+      if (Math.abs(m - Math.round(m)) < 0.17 && (major || dist < 0.995)) {
+        const on = k / 60 < frac;
+        L = on ? (major ? 0.9 : 0.65) : 0.2; em = on ? 0.55 : 0;
+        g = G_RAY[((Math.round((1.5708 - turn * 6.2832) / 0.7854) % 4) + 4) % 4];
+      }
+    } else if (dist > 1.06) {
+      const h = hash(x, y); if (h > 0.988) { L = 0.14 + 0.2 * (0.5 + 0.5 * Math.sin(t * (rev ? -4 : 1.4) + h * 700)); g = gi('.'); }
+    }
+ 
+
+    const post = front => {
+      if (ay >= HH) return;
+      for (const [ox, z] of posts) {
+        if ((z > 0) !== front) continue;
+        const waist = ox * (1 - 0.08 * Math.cos(py / HH * Math.PI * 3)), d = (px - waist) / 0.027;
+        if (Math.abs(d) >= 1) continue;
+        const knot = Math.sin(py * 38 + spin * 3 + ox * 9) > 0.72;
+        L = (front ? 0.3 + 0.55 * Math.sqrt(1 - d * d) * (0.7 - 0.3 * d) : 0.17) + (knot ? 0.16 : 0);
+        g = -1; em = 0;
+      }
+    };
+    post(false);
+ 
+
+    const w = halfW(py);
+    if (ay < HH && ax < w + 0.012) {
+      const gi_ = Math.floor(px / S + GW / 2), gj = Math.floor(py / S + GH / 2), cell = gj * GW + gi_;
+      const grain = gi_ >= 0 && gi_ < GW && gj >= 0 && gj < GH ? sand[cell] : 0;
+      if (ax > w - 0.012) {
+        const slope = (halfW(py + 0.01) - halfW(py - 0.01)) / 0.02 * Math.sign(px);
+        const dir = Math.atan2(1, slope) + th;
+        g = G_RAY[((Math.round(dir / 0.7854) % 4) + 4) % 4]; L = vx < 0 ? 0.75 : 0.42; em = 0.08;
+      } else if (grain) {
+        const hot = heat[cell];
+        L = 0.4 + 0.28 * (grain / 255) + 0.4 * hot + 0.12 * (1 - ax / w);
+        g = -1; em = hot * 0.75 + (rev ? 0.18 : 0);
+        if (Math.sin(t * 3 + grain * 1.7) > 0.995) { L = 1; em = 1; g = gi('*'); }
+      } else {
+        const shine = Math.abs(vx / (w + 0.01) + 0.55) < 0.07;
+        if (shine) { L = 0.3; g = gi(':'); } else if (L < 0.2) { L = 0; g = -1; }
+      }
+    }
+ 
+
+    if (ay >= HH && ay < HH + 0.11) {
+      const v = (ay - HH) / 0.11, cw = v < 0.3 ? 0.5 : v < 0.72 ? 0.58 : 0.46;
+      if (ax < cw) {
+        const u = px / cw, groove = (v > 0.28 && v < 0.36) || (v > 0.68 && v < 0.76);
+        const stud = v >= 0.36 && v <= 0.68 && Math.abs(((u * 4.5 + spin * 0.7) % 1 + 1) % 1 - 0.5) < 0.14;
+        L = (0.38 + 0.5 * Math.sqrt(1 - u * u * 0.9)) * (py > 0 === c > 0 ? 1 : 0.72);
+        g = -1; em = 0;
+        if (groove) L = 0.12; else if (stud) { L = 0.2 + burst; em = burst * 1.4 + (rev ? 0.5 : 0); }
+      }
+    }
+    post(true);
+ 
+
+    if (ay < 0.022 && ax < 0.085 && ax > NECK) { L = 0.9 - ax * 3; g = -1; em = 0.2 + burst; }
+    if (burst > 0.02) {
+      const r = (1 - burst) * 1.5;
+      if (Math.abs(dist - r) < 0.022 && burst > L) { L = burst; g = gi('o'); em = burst; }
+    }
+    if (rev && L < 0.1 && dist < 0.95) {
+      const v = Math.max(0, Math.cos(3 * (Math.atan2(vy, vx) - t * 3 + 2.4 * Math.log(dist + 0.05)))) ** 10 * 0.45;
+      if (v > 0.07) { L = v; g = gi('<'); em = v * 0.7; }
+    }
+ 
+    L = clamp(L, 0, 1);
+    if (g < 0) g = L < 0.035 ? 0 : 1 + (Math.min(L, 0.999) * 15 | 0);
+    gl[i] = g; lum[i] = L * 250;
+    e[o] = e[o + 1] = e[o + 2] = L * 250 * Math.min(1.5, em); e[o + 3] = 255;
+  }
+}
+ 
+function draw() {
+  const CWID = cv.width;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const g = gl[i]; if (!g && !prevG[i]) continue;
+    prevG[i] = g;
+    const v = lum[i]; let ga = g * CW * CH, o = y * CH * CWID + x * CW;
+    for (let py = 0; py < CH; py++, o += CWID - CW) for (let px = 0; px < CW; px++, o++, ga++) {
+      const k = v * GA[ga] >> 8; f32[o] = 0xff000000 | k << 16 | k << 8 | k;
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.putImageData(frame, 0, 0); lctx.putImageData(light, 0, 0);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [px, alpha] of [[1.7, 0.85], [6, 0.7]]) {
+    bctx.filter = `blur(${px}px)`; bctx.globalCompositeOperation = 'copy'; bctx.drawImage(lightC, 0, 0, bloom.width, bloom.height);
+    ctx.globalAlpha = alpha; ctx.drawImage(bloom, 0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+ 
+
+const st = { th: 'th' in dbg ? +dbg.th : 0, target: null, om: 0, spin: 0.4, burst: 0, doneFor: 0, rung: false, ptr: null, down: null, rev: false, acc: 0 };
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  const vx = ((e.clientX - r.left) / r.width - 0.5) * ZOOM * ASPECT, vy = (0.5 - (e.clientY - r.top) / r.height) * ZOOM;
+  return { vx, vy, a: Math.atan2(vy, vx), x: e.clientX, y: e.clientY };
+}
+const flip = () => { st.target = (Math.round(st.th / Math.PI) + 1) * Math.PI; st.om = 0; st.doneFor = 0; };
+cv.addEventListener('pointerdown', e => {
+  if (e.button) return;
+  cv.setPointerCapture(e.pointerId);
+  const p = pos(e); st.down = { ...p, start: performance.now(), last: p.a, time: performance.now(), drag: false }; st.om = 0;
+});
+cv.addEventListener('pointermove', e => {
+  const p = pos(e), d = st.down; st.ptr = p;
+  if (!d) return;
+  if (!d.drag && !st.rev && Math.hypot(p.x - d.x, p.y - d.y) > 7) { d.drag = true; st.target = null; }
+  if (d.drag) {
+    let da = p.a - d.last; da -= 6.2832 * Math.round(da / 6.2832);
+    const now = performance.now(), dt = Math.max(0.008, (now - d.time) / 1000);
+    st.th += da; st.om = clamp(da / dt, -9, 9); d.last = p.a; d.time = now;
+  }
+});
+function release(cancel) {
+  const d = st.down; if (!d) return;
+  if (!cancel && !d.drag && !st.rev) flip();
+  if (d.drag && performance.now() - d.time > 100) st.om = 0;
+  st.down = null; st.rev = false;
+}
+cv.addEventListener('pointerup', () => release(false));
+cv.addEventListener('pointercancel', () => release(true));
+cv.addEventListener('pointerleave', () => { st.ptr = null; });
+cv.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
+  if (e.key === 'ArrowLeft') { st.target = null; st.th += 0.2; }
+  if (e.key === 'ArrowRight') { st.target = null; st.th -= 0.2; }
+});
+ 
+let last = 0;
+function tick(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t;
+  const d = st.down;
+  if (d && !d.drag && performance.now() - d.start > 350) st.rev = true;
+  if (st.target !== null) {
+    st.om += ((st.target - st.th) * 30 - st.om * 8.5) * dt; st.th += st.om * dt;
+    if (Math.abs(st.target - st.th) < 0.002 && Math.abs(st.om) < 0.01) { st.th = st.target; st.target = null; st.om = 0; }
+  } else if (!d) { st.th += st.om * dt; st.om *= Math.exp(-dt * 2.2); }
+  st.spin += dt * ((still ? 0 : st.rev ? -1.6 : 0.3) + (still ? 0 : st.om * 0.5));
+ 
+  const sign = st.rev ? -1 : 1, gx = -Math.sin(st.th) * sign, gy = -Math.cos(st.th) * sign;
+  for (let c = 0; c < heat.length; c++) heat[c] *= Math.exp(-dt * 9);
+  st.acc += dt * 75;
+  while (st.acc >= 1) { step(gx, gy); st.acc--; }
+  if (st.ptr && !st.down && !still) {
+    const c = Math.cos(st.th), s = Math.sin(st.th), p = st.ptr;
+    stir(c * p.vx + s * p.vy, -s * p.vx + c * p.vy, 0.35);
+  }
+ 
+
+  const up = Math.cos(st.th) >= 0 ? 1 : -1;
+  let low = 0;
+  for (let j = 0; j < GH; j++) if (ly_(j) * up < 0) for (let i = 0; i < GW; i++) if (sand[j * GW + i]) low++;
+  const frac = low / total;
+  if (frac > 0.985 && !st.rev && !d && Math.abs(Math.cos(st.th)) > 0.8) {
+    if (!st.rung) { st.rung = true; st.burst = 1; }
+    st.doneFor += dt;
+    if (st.doneFor > 4 && !still) flip();
+  } else { st.doneFor = 0; if (frac < 0.8) st.rung = false; }
+  st.burst *= Math.exp(-dt * 1.5);
+ 
+  shade(t, st.th, st.spin, st.rev, st.burst, frac);
+  draw();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+ 
