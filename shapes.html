@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>INTERNET MONARCH - SHAPES</title>
+    <style>
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #F5F0E8;
+            color: #4A4035;
+            font-family: 'Courier New', monospace;
+            line-height: 1.2;
+            cursor: default;
+            overflow-x: hidden;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            font-size: 16px;
+        }
+        ::-webkit-scrollbar {
+            width: 12px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #F5F0E8;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #C8BFA8;
+            border-radius: 6px;
+            border: 2px solid #F5F0E8;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9A8E82;
+        }
+        .header {
+            padding: 20px;
+            border-bottom: 1px solid #C8BFA8;
+            margin-bottom: 20px;
+            position: sticky;
+            top: 0;
+            background-color: rgba(245, 240, 232, 0.95);
+            z-index: 100;
+        }
+        .title {
+            color: #2C2420;
+            font-size: 2.5rem;
+            margin: 0;
+            padding: 0;
+        }
+        .quote {
+            color: #7A6E62;
+            font-style: italic;
+            margin: 5px 0 0 0;
+            font-size: 1rem;
+        }
+        .nav-buttons {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+        }
+        .home-button {
+            color: #7A6E62;
+            font-family: 'Courier New', monospace;
+            text-decoration: none;
+            font-size: 1rem;
+            padding: 5px;
+            opacity: 0.8;
+            transition: all 0.3s;
+        }
+        .home-button:hover {
+            opacity: 1;
+        }
+        .shapes-container {
+            padding: 0 20px 40px 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .intro {
+            margin: 0 0 20px 0;
+            opacity: 0;
+            animation: fadeIn 0.5s ease-in forwards;
+        }
+        .count {
+            color: #9A8E82;
+            margin-top: 6px;
+            font-size: 0.85rem;
+        }
+        .shape {
+            display: flex;
+            align-items: baseline;
+            gap: 14px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+            border: 1px solid #C8BFA8;
+            color: #4A4035;
+            text-decoration: none;
+            opacity: 0;
+            animation: fadeIn 0.5s ease-in forwards;
+            transition: border-color 0.3s, background-color 0.3s;
+        }
+        .shape:hover,
+        .shape:focus-visible {
+            border-color: #4A6B4A;
+            background-color: rgba(74, 107, 74, 0.06);
+        }
+        .shape-num {
+            color: #9A8E82;
+            flex-shrink: 0;
+        }
+        .shape-body {
+            display: block;
+            min-width: 0;
+        }
+        .shape-name {
+            display: block;
+            color: #2C2420;
+        }
+        .shape-name::before {
+            content: '> ';
+            color: #4A6B4A;
+        }
+        .shape-desc {
+            display: block;
+            margin-top: 4px;
+            color: #7A6E62;
+            font-style: italic;
+            font-size: 0.9rem;
+            overflow-wrap: anywhere;
+        }
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+        @media (max-width: 768px) {
+            .title {
+                font-size: 1.8rem;
+            }
+            .header {
+                padding: 15px;
+            }
+            .nav-buttons {
+                top: 15px;
+                right: 15px;
+            }
+            .shapes-container {
+                padding: 0 15px 30px 15px;
+            }
+        }
+        @media (max-width: 480px) {
+            body {
+                font-size: 14px;
+            }
+            .title {
+                font-size: 1.5rem;
+            }
+            .header {
+                padding: 10px;
+            }
+            .nav-buttons {
+                top: 10px;
+                right: 10px;
+            }
+            .home-button {
+                font-size: 0.8rem;
+            }
+            .shapes-container {
+                padding: 0 10px 20px 10px;
+            }
+            .shape {
+                gap: 10px;
+                padding: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1 class="title">SHAPES</h1>
+        <p class="quote">objects that look back.</p>
+        <div class="nav-buttons"><a href="index.html" class="home-button">[HOME]</a></div>
+    </div>
+ 
+    <div class="shapes-container">
+        <div class="intro">
+> Move the cursor. Click to wake them.
+<div class="count" id="shape-count"></div>
+        </div>
+ 
+        <div id="shape-list">
+            <a href="shard.html" class="shape"><span class="shape-num">001</span><span class="shape-body"><span class="shape-name">SHARD</span><span class="shape-desc">a hexagonal crystal. it turns to face you.</span></span></a>
+            <a href="vortex.html" class="shape"><span class="shape-num">002</span><span class="shape-body"><span class="shape-name">VORTEX</span><span class="shape-desc">a cut-gem medallion. stir it to charge.</span></span></a>
+        </div>
+    </div>
+ 
+    <script>
+        const shapes = document.querySelectorAll('#shape-list .shape');
+        shapes.forEach((el, i) => { el.style.animationDelay = (0.2 + i * 0.1) + 's'; });
+        document.getElementById('shape-count').textContent = '> ' + shapes.length + (shapes.length === 1 ? ' SHAPE' : ' SHAPES') + ' LOGGED';
+    </script>
+</body>
+</html>
+ 
