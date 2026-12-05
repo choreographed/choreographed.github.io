@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duskmeadow</title>
+<style>
+:root{color-scheme:dark;--bg:#07060f;--fg:#e8d9e6}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);overflow:hidden;font:12px/1.5 Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;image-rendering:auto}
+p{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom,0px));margin:0;padding:0 16px;text-align:center;pointer-events:none;text-shadow:0 0 4px #000,0 0 8px #000}
+</style>
+</head>
+<body>
+<a href="shapes.html" style="position:fixed;top:16px;left:16px;z-index:1;color:#e8d9e6;text-decoration:none;letter-spacing:.05em">[SHAPES]</a>
+<canvas id="c" tabindex="0" role="img" aria-label="A walkable dusk landscape of hills, river and trees drawn in text characters"></canvas>
+<p id="help">WASD or arrows to walk · drag to look · shift to run</p>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const G=" .,'`\"-~=+*:;|/\\^#%&@()vYw",CW=7,CH=11,gi=c=>G.indexOf(c);
+const A=new Uint8Array(G.length*CW*CH);
+{const c=document.createElement('canvas');c.width=G.length*CW;c.height=CH;const a=c.getContext('2d',{willReadFrequently:true});
+a.font='bold 11px Menlo,Consolas,monospace';a.textAlign='center';a.textBaseline='middle';a.fillStyle='#fff';
+[...G].forEach((g,i)=>a.fillText(g,i*CW+3.5,6.5,CW));const d=a.getImageData(0,0,c.width,CH).data;
+for(let g=0;g<G.length;g++)for(let y=0;y<CH;y++)for(let x=0;x<CW;x++)A[(g*CH+y)*CW+x]=d[(y*c.width+g*CW+x)*4+3]}
+let W,H,F,img,px,gl,col,back,zb;
+function size(){const w=innerWidth,h=innerHeight,k=Math.max(1,Math.sqrt(w*h/(1200*760)));
+W=Math.ceil(w/k/CW);H=Math.ceil(h/k/CH);cv.width=W*CW;cv.height=H*CH;F=Math.max(cv.width*.62,cv.height*.7);
+img=ctx.createImageData(cv.width,cv.height);px=new Uint32Array(img.data.buffer);gl=new Uint8Array(W*H);col=new Float32Array(W*H*3);back=new Float32Array(W*H*3);zb=new Float32Array(W*H)}
+addEventListener('resize',size);size();
+const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=(a,b,x)=>{const t=cl((x-a)/(b-a),0,1);return t*t*(3-2*t)},mix=(a,b,t)=>a+(b-a)*t;
+const hash=(x,y)=>{let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
+function noise(x,y){const i=Math.floor(x),j=Math.floor(y);let u=x-i,v=y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v)}
+const river=(x,z)=>Math.abs(noise(x/85+3.1,z/85+7.7)-.5);
+function land(x,z){const hill=1.2+noise(x/46,z/46)*9+noise(x/15,z/15)*2.2+noise(x/5,z/5)*.35;
+return mix(-1.6,hill,ss(.012,.13,river(x,z)))}
+const SUN=0.0;
+const out=[0,0,0];
+function sky(az,el,t){
+const e=cl(el/.75,0,1);let r,g,b;
+if(e<.18){const k=e/.18;r=mix(214,142,k);g=mix(104,62,k);b=mix(88,104,k)}else if(e<.5){const k=(e-.18)/.32;r=mix(142,52,k);g=mix(62,36,k);b=mix(104,86,k)}else{const k=(e-.5)/.5;r=mix(52,13,k);g=mix(36,13,k);b=mix(86,38,k)}
+let d=az-SUN;d-=6.2832*Math.round(d/6.2832);
+const s=Math.hypot(d,(el-.09)*1.3),h=Math.exp(-s*3.2);r+=120*h;g+=70*h;b+=20*h;
+const u=Math.cos(az),v=Math.sin(az),q=1/(el+.16);
+const n=noise(u*q*1.1+t*.025,v*q*2.6)*.65+noise(u*q*3.4+t*.05,v*q*7)*.35;
+const c=ss(.5,.75,n)*ss(.015,.09,el);
+if(c>0){const lit=Math.exp(-s*1.7);r=mix(r,48+210*lit,c*.85);g=mix(g,30+105*lit,c*.85);b=mix(b,66+45*lit,c*.85)}
+if(s<.07){r=255;g=226-s*500;b=170-s*600}
+out[0]=r;out[1]=g;out[2]=b;return c}
+function put(i,g,r,gg,b,bk){gl[i]=g;col[i*3]=r;col[i*3+1]=gg;col[i*3+2]=b;back[i*3]=r*bk;back[i*3+1]=gg*bk;back[i*3+2]=b*bk}
+const cam={x:0,z:0,y:6,a:0,p:0};
+{let best=1e9;for(let x=-200;x<200;x+=3)for(let z=-200;z<200;z+=3){const h=land(x,z);if(h<1.5)continue;
+let sc=Math.abs(h-3)+Math.abs(x)*.008+Math.abs(z)*.008;for(const[d,want]of[[6,2],[12,1.2],[22,-1],[30,-1],[55,3]])sc+=Math.abs(Math.max(-1,land(x,z+d))-want);
+if(sc<best){best=sc;cam.x=x;cam.z=z}}cam.y=land(cam.x,cam.z)+3.4}
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=0);addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+const touch=matchMedia('(pointer:coarse)').matches;
+if(touch)document.getElementById('help').textContent='left thumb to walk · right thumb to look';
+const P=new Map();
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,walk:e.pointerType==='touch'&&e.clientX<innerWidth/2});cv.focus()});
+cv.addEventListener('pointermove',e=>{const p=P.get(e.pointerId);if(!p)return;if(!p.walk){cam.a-=(e.clientX-p.x)*.004;cam.p=cl(cam.p+(e.clientY-p.y)*.002,-.4,.45)}p.x=e.clientX;p.y=e.clientY});
+for(const n of['pointerup','pointercancel'])cv.addEventListener(n,e=>P.delete(e.pointerId));
+function terrain(t,hor){
+for(let x=0;x<W;x++){
+const off=Math.atan(((x+.5)*CW-cv.width/2)/F),az=cam.a+off,dx=Math.sin(az),dz=Math.cos(az),co=Math.cos(off);
+for(let y=0;y<H;y++){const i=y*W+x,el=(hor-(y+.5)*CH)/F*co;
+const c=sky(az,Math.max(0,el),t);zb[i]=1e9;
+let g=0;const sx=Math.floor(az*190),sy=Math.floor(el*130),n=hash(sx,sy);
+if(el>.22&&n>.985&&c<.2){const tw=.6+.4*Math.sin(t*2+n*900);put(i,gi(n>.996?'*':'.'),230*tw,220*tw,255*tw,.1);back.set([out[0]*.75,out[1]*.75,out[2]*.75],i*3);continue}
+let ds=az-SUN;ds-=6.2832*Math.round(ds/6.2832);const sun=Math.hypot(ds,(el-.09)*1.3)<.07&&el>0;
+if(sun)g=gi(c>.3?'=':'@');else if(c>.12)g=gi(c>.7?'=':c>.4?'~':'-');else if((x*3+y*7)%4===0)g=gi('.');else if((x+y*3)%7===0)g=gi('\'');
+put(i,g,Math.min(255,out[0]*1.25+10),Math.min(255,out[1]*1.25+8),Math.min(255,out[2]*1.25+14),0);
+const bk=sun?1.3:.82;back[i*3]=out[0]*bk;back[i*3+1]=out[1]*bk;back[i*3+2]=out[2]*bk}
+let low=H;
+for(let d=1.2;d<190&&low>0;d+=.12+d*.017){
+const r=d/co,wx=cam.x+dx*r,wz=cam.z+dz*r;let h=land(wx,wz);const wet=h<0;if(wet)h=0;
+const top=Math.max(0,Math.ceil((hor-(h-cam.y)*F/d)/CH-.5));if(top>=low)continue;
+const fog=1-Math.exp(-d*d/11000),slope=cl((h-land(wx-1.5,wz+1.5))*.45,-1,1);
+for(let y=top;y<low;y++){const i=y*W+x;let g,R,Gn,B,bk;
+if(wet){
+const dd=Math.min(190,cam.y*F/Math.max(2,(y+.5)*CH-hor)),qx=cam.x+dx*dd/co,qz=cam.z+dz*dd/co;
+const w=noise(qx*.55+t*.5,qz*1.5-t*.9)-.5,el=cam.y/dd;
+sky(az+w*.12,Math.max(0,el+w*.16),t);R=out[0]*.72;Gn=out[1]*.76;B=out[2]*.9+16;
+let s=az-SUN;s-=6.2832*Math.round(s/6.2832);const glint=Math.exp(-s*s/(.004+.00005*dd))*(noise(qx*2.1-t*2,qz*3.3+t)>.56?1:0);
+R+=230*glint;Gn+=150*glint;B+=70*glint;g=gi(glint>.4?'=':w>.12?'~':w<-.14?' ':'-');bk=.55}
+else{
+const q=d<18?4:d<50?1.8:.7,gx=Math.floor(wx*q),gz=Math.floor(wz*q),n=hash(gx,gz),wind=Math.sin(wx*.22+wz*.13-t*1.8)*noise(wx*.07-t*.25,wz*.07);
+const patch=noise(wx/11,wz/11),lum=cl(.95+slope*.55+wind*.28+(n-.5)*.35,.25,1.5);
+R=mix(36,76,patch)*lum;Gn=mix(88,92,patch)*lum;B=mix(82,62,patch)*lum;
+if(slope>0){R+=70*slope;Gn+=24*slope}
+const bank=h<.55;if(bank){R=112*lum;Gn=80*lum;B=86*lum}
+const set=bank?".:,.-":wind>.2?"//';,":wind<-.2?"\\\\`,\"":"\"',;|v.";g=gi(set[(n*97|0)%set.length]);
+if(!bank&&n>.988&&d<60){g=gi('*');const k=hash(gz,gx);R=k>.5?235:170;Gn=k>.5?150:150;B=k>.5?170:245}
+bk=.34}
+R=mix(R,150,fog);Gn=mix(Gn,76,fog);B=mix(B,104,fog);
+put(i,g,R,Gn,B,mix(bk,.82,fog));zb[i]=d}
+low=top}
+}}
+function trees(t,hor){
+const S=6.5,N=17,ci=Math.floor(cam.x/S),cj=Math.floor(cam.z/S),fx=Math.sin(cam.a),fz=Math.cos(cam.a);
+for(let i=ci-N;i<=ci+N;i++)for(let j=cj-N;j<=cj+N;j++){
+const x=(i+hash(i,j+91))*S,z=(j+hash(i+57,j))*S;
+if(hash(i,j)>noise(x/38+9,z/38)**2*1.15)continue;
+const ex=x-cam.x,ez=z-cam.z,d=ex*fx+ez*fz,s=ex*fz-ez*fx;if(d<1.6||d>110)continue;
+const h=land(x,z);if(h<.9)continue;
+const pine=hash(i+3,j+5)<.62,th=(pine?5.5:4.6)*(.7+.7*hash(j,i)),tw=th*(pine?.25:.4);
+const cx=cv.width/2+s/d*F,base=hor-(h-.2-cam.y)*F/d,hp=th*F/d,wp=tw*F/d;
+if(cx+wp<0||cx-wp>cv.width)continue;
+const fog=1-Math.exp(-d*d/9000),sway=Math.sin(t*1.1+x)*.025*hp;
+let a=az0(s,d)-SUN;a-=6.2832*Math.round(a/6.2832);const side=a>0?-1:1;
+for(let y=Math.max(0,Math.floor((base-hp)/CH));y<Math.min(H,Math.ceil(base/CH));y++){
+const v=(base-(y+.5)*CH)/hp;if(v<0||v>1)continue;const mid=cx+sway*v*v;
+for(let c=Math.max(0,Math.floor((mid-wp)/CW));c<Math.min(W,Math.ceil((mid+wp)/CW));c++){
+const k=y*W+c;if(zb[k]<d)continue;
+const u=((c+.5)*CW-mid)/wp,au=Math.abs(u),lu=Math.round(u*9),lv=Math.round(v*22),n=hash(lu+i*31,lv+j*17);
+let half,trunk=false;
+if(pine){half=v<.13?0:(1-v)*1.08*(.65+.35*((1-(v*6%1))))+.03;trunk=v<.2&&au<.1}
+else{const q=(v-.66)/.34;half=Math.abs(q)<1?Math.sqrt(1-q*q)*(.8+.3*noise(v*9+i,u*3+j)):0;trunk=v<.45&&au<.09}
+const leaf=au<half&&(pine||n>.09);if(!leaf&&!trunk)continue;
+const rim=leaf?ss(.45,1,u*side/(half+.001))*Math.exp(-a*a*.35):0,l=.55+.7*n+.35*v;
+let R,Gn,B,g;
+if(leaf){R=(pine?24:46)*l+190*rim;Gn=(pine?58:56)*l+82*rim;B=(pine?66:60)*l+52*rim;
+g=gi(pine?(au<.08&&v>.93?'^':au>half*.55?(u<0?'/':'\\'):"^*#%^"[n*5|0]):"&%@#*&"[n*6|0])}
+else{R=82;Gn=48;B=56;g=gi('|')}
+R=mix(R,150,fog);Gn=mix(Gn,76,fog);B=mix(B,104,fog);put(k,g,R,Gn,B,mix(.3,.82,fog));zb[k]=d}}
+}}
+const az0=(s,d)=>cam.a+Math.atan2(s,d);
+function flies(t,hor){for(let n=0;n<70;n++){const wrap=(v,c)=>c+((v-c)%44+66)%44-22;
+const x=wrap(hash(n,1)*44+Math.sin(t*.4+n)*1.5,cam.x),z=wrap(hash(n,2)*44+Math.cos(t*.3+n*2)*1.5,cam.z);
+const ex=x-cam.x,ez=z-cam.z,d=ex*Math.sin(cam.a)+ez*Math.cos(cam.a),s=ex*Math.cos(cam.a)-ez*Math.sin(cam.a);if(d<1)continue;
+const y=Math.max(0,land(x,z))+.7+hash(n,3)*1.8+Math.sin(t+n)*.3,c=Math.floor((cv.width/2+s/d*F)/CW),r=Math.floor((hor-(y-cam.y)*F/d)/CH);
+const on=Math.sin(t*1.7+n*5);if(c<1||c>=W-1||r<1||r>=H-1||on<0||zb[r*W+c]<d)continue;
+const i=r*W+c;put(i,gi(d<9?'*':'.'),255,225,120,0);back[i*3]=90*on;back[i*3+1]=70*on;back[i*3+2]=45}}
+function blit(){const w=cv.width;for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){
+const r=col[i*3]*1.65+8,g=col[i*3+1]*1.65+8,b=col[i*3+2]*1.65+10,R=back[i*3]*.68,Gn=back[i*3+1]*.68,B=back[i*3+2]*.72;let a=gl[i]*CW*CH,o=y*CH*w+x*CW;
+for(let j=0;j<CH;j++,o+=w-CW)for(let k=0;k<CW;k++,o++,a++){const m=A[a]/255;
+px[o]=0xff000000|Math.min(255,B+(b-B)*m)<<16|Math.min(255,Gn+(g-Gn)*m)<<8|Math.min(255,R+(r-R)*m)}}
+ctx.putImageData(img,0,0)}
+let last=0;
+function frame(ms){const t=ms/1000,dt=Math.min(.05,t-last);last=t;
+const k=(...c)=>c.some(n=>keys[n])?1:0;
+let f=k('KeyW','ArrowUp')-k('KeyS','ArrowDown'),s=k('KeyD')-k('KeyA');
+cam.a+=(k('ArrowRight','KeyE')-k('ArrowLeft','KeyQ'))*dt*1.7;
+for(const p of P.values())if(p.walk){f+=cl((p.sy-p.y)/60,-1,1);s+=cl((p.x-p.sx)/60,-1,1)}
+const m=Math.max(1,Math.hypot(f,s)),v=(k('ShiftLeft','ShiftRight')?16:7)*dt/m;
+cam.x+=(Math.sin(cam.a)*f+Math.cos(cam.a)*s)*v;cam.z+=(Math.cos(cam.a)*f-Math.sin(cam.a)*s)*v;
+const moving=Math.hypot(f,s)>.05;
+cam.y+=(Math.max(0,land(cam.x,cam.z))+3.4-cam.y)*Math.min(1,dt*5);
+const hor=cv.height*(.47-cam.p)+(moving?Math.sin(t*9)*2.5:0);
+terrain(t,hor);trees(t,hor);flies(t,hor);blit();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+ 
