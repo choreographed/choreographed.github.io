@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endless Compass</title>
+<meta name="description" content="An endless golden ASCII compass clock that tells your local time.">
+<style>
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px/1.5 Consolas, Menlo, monospace; }
+  main { width: min(96vw, calc(100vh * 1440 / 954)); }
+  a.home { position: fixed; top: 16px; left: 16px; z-index: 1; color: #bbb; text-decoration: none; letter-spacing: .05em; }
+  a.home:hover { color: #fff; }
+  canvas { display: block; width: 100%; aspect-ratio: 1440 / 954; background: #020203; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<a class="home" href="shapes.html">[SHAPES]</a>
+<main>
+  <canvas id="c" width="1440" height="954" role="img" tabindex="0" aria-label="ASCII golden compass clock with endless turning rings: move to tilt it, drag to wind it away from the real time, tap or press Enter to awaken it, hold to run time backwards"></canvas>
+</main>
+<script>
+const W = 240, H = 106, N = W * H, CW = 6, CH = 9, ASPECT = W * CW / (H * CH), ZOOM = 2.32;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+ 
+const RAMP = " .:-=+*x%#&$8MW@", GL = RAMP + "|/\\Oo<>", gi = c => GL.indexOf(c);
+const G_RAY = [gi('-'), gi('/'), gi('|'), gi('\\')];
+const GA = new Uint8Array(GL.length * CW * CH);
+{
+  const atlas = Object.assign(document.createElement('canvas'), { width: GL.length * CW, height: CH }), a = atlas.getContext('2d', { willReadFrequently: true });
+  a.font = `bold ${CH - 1}px Consolas, Menlo, monospace`; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillStyle = '#fff';
+  [...GL].forEach((g, i) => a.fillText(g, i * CW + CW / 2, CH / 2 + 1, CW));
+  const px = a.getImageData(0, 0, atlas.width, CH).data;
+  for (let g = 0; g < GL.length; g++) for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) GA[(g * CH + y) * CW + x] = px[(y * atlas.width + g * CW + x) * 4 + 3];
+}
+const small = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const img = new Uint8ClampedArray(N * 4);
+const frame = ctx.createImageData(cv.width, cv.height), f32 = new Uint32Array(frame.data.buffer);
+const lightC = small(W, H), lctx = lightC.getContext('2d'), light = lctx.createImageData(W, H);
+const bloom = small(cv.width >> 2, cv.height >> 2), bctx = bloom.getContext('2d');
+const gl = new Uint8Array(N), prevG = new Uint8Array(N);
+ 
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const mod = (a, m) => ((a % m) + m) % m;
+const GOLD = [[0, 10, 5, 1], [0.22, 92, 50, 8], [0.45, 176, 112, 20], [0.7, 236, 184, 56], [0.88, 255, 228, 130], [1, 255, 250, 220]];
+const col = [0, 0, 0];
+const ramp = t => { let k = 1; while (k < GOLD.length - 1 && t > GOLD[k][0]) k++; const a = GOLD[k - 1], b = GOLD[k], f = clamp((t - a[0]) / (b[0] - a[0]), 0, 1); for (let j = 0; j < 3; j++) col[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * f; };
+const stroke = a => G_RAY[mod(Math.round(a / 0.7854), 4)];
+ 
+function basis(rx, ry, rz) {
+  const rot = (x, y, z) => {
+    const x1 = x * Math.cos(rz) - y * Math.sin(rz), y1 = x * Math.sin(rz) + y * Math.cos(rz);
+    const y2 = y1 * Math.cos(rx) - z * Math.sin(rx), z2 = y1 * Math.sin(rx) + z * Math.cos(rx);
+    return [x1 * Math.cos(ry) + z2 * Math.sin(ry), y2, -x1 * Math.sin(ry) + z2 * Math.cos(ry)];
+  };
+  return { u: rot(1, 0, 0), v: rot(0, 1, 0), n: rot(0, 0, 1) };
+}
+ 
+const Q = 0.74, BIG = 0.9, COUNT = 10;
+function rings(z, T, lean) {
+  const out = [], first = Math.floor(z);
+  for (let n = first; n < first + COUNT; n++) {
+    const age = z - n + COUNT - 1;
+    const R = BIG * Q ** (COUNT - 1 - age);
+    const fade = ss(0, 1.5, age) * (1 - ss(COUNT - 1, COUNT, age));
+    const tip = 1.15 * Math.sin(Math.PI * clamp(age / (COUNT - 0.5), 0, 1));
+    const b = basis(tip * Math.sin(n * 2.4 + T * 0.23) + lean[0], tip * Math.cos(n * 1.7 + T * 0.19) + lean[1], T * 0.12 * (n & 1 ? 1 : -1) + n);
+    out.push({ u: b.u, v: b.v, nrm: b.n, R, w: R * 0.105, fade, kind: mod(n, 4), n });
+  }
+  return out;
+}
+ 
+function shade(t, z, T, lean, burst, rev, clock) {
+  const list = rings(z, T, lean), face = basis(lean[0], lean[1], 0), e = light.data;
+  const CWL = ZOOM * ASPECT / W, CHL = ZOOM / H;
+  const whole = Math.floor(clock), snap = still ? 1 : ss(0, 0.16, clock - whole);
+  const secs = mod(rev ? clock : whole - 1 + snap, 60), mins = mod(clock / 60, 60), hrs = mod(clock / 3600, 12), now = mod(whole, 60);
+  const at = f => 1.5708 - f * 6.2832;
+  const hands = [
+    [at(hrs / 12), 0.43, 0.036, 0.72],
+    [at(mins / 60), 0.66, 0.024, 0.88],
+  ];
+  const sa = at(secs / 60), sc = Math.cos(sa), sn = Math.sin(sa);
+  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
+    const vx = (x + 0.5 - W / 2) * CWL, vy = (H / 2 - y - 0.5) * CHL, dist = Math.hypot(vx, vy);
+    let L = 0, g = -1, em = 0, depth = -1e9, solid = false;
+ 
+    for (const q of list) {
+      const nm = q.nrm;
+      if (Math.abs(nm[2]) < 0.05) continue;
+      const pz = -(nm[0] * vx + nm[1] * vy) / nm[2];
+      if (pz <= depth) continue;
+      const a = vx * q.u[0] + vy * q.u[1] + pz * q.u[2], b = vx * q.v[0] + vy * q.v[1] + pz * q.v[2];
+      const r = Math.hypot(a, b), s = (r - q.R) / q.w;
+      if (Math.abs(s) > 0.5) continue;
+      const ang = Math.atan2(b, a), turn = mod(ang / 6.2832, 1);
+      const radial = Math.atan2(q.u[1] * a + q.v[1] * b, q.u[0] * a + q.v[0] * b);
+      const lit = 0.55 + 0.45 * Math.abs(nm[0] * -0.42 + nm[1] * 0.24 + nm[2] * 0.875);
+      let l = 0, gg = -1, m = 0;
+      if (Math.abs(s) > 0.33) { l = s > 0 ? 0.78 : 0.56; gg = stroke(radial + 1.5708); }
+      else if (q.kind === 0) {
+        const k = turn * 60, major = Math.round(k) % 5 === 0;
+        if (Math.abs(k - Math.round(k)) < (major ? 0.24 : 0.14)) { l = major ? 0.95 : 0.55; gg = stroke(radial); m = major ? 0.35 : 0; }
+      } else if (q.kind === 1) {
+        const k = mod(turn * 24, 1) - 0.5, stud = Math.hypot(k * 2.2, s * 3) < 0.55;
+        l = stud ? 0.98 : 0.34 + 0.1 * Math.sin(turn * 603); m = stud ? 0.3 : 0;
+      } else if (q.kind === 2) {
+        const k = turn * 16, f = Math.abs(k - Math.round(k)), big = mod(Math.round(k), 2) === 0;
+        if (f + Math.abs(s) * 0.9 < (big ? 0.34 : 0.19)) { l = big ? 0.9 : 0.62; m = 0.15; }
+      } else {
+        const k = mod(turn * 36, 1) - 0.5;
+        if (Math.abs(Math.hypot(k * 1.8, s * 2.6) - 0.6) < 0.22) { l = 0.66; gg = gi(mod(Math.floor(turn * 36), 2) ? 'O' : '8'); }
+      }
+      if (l <= 0) continue;
+      const glint = Math.max(0, Math.cos(ang - t * 0.7 - q.n)) ** 40;
+      l = (l * lit + 0.35 * glint) * q.fade * (0.97 + 0.05 * hash(x, y));
+      if (l < 0.04) continue;
+      L = l; g = gg; em = (m + glint * 0.6 + burst * 0.7) * q.fade; depth = pz; solid = true;
+    }
+ 
+    const fz = -(face.n[0] * vx + face.n[1] * vy) / face.n[2];
+    const fa = vx * face.u[0] + vy * face.u[1] + fz * face.u[2], fb = vx * face.v[0] + vy * face.v[1] + fz * face.v[2];
+    const fr = Math.hypot(fa, fb), turn = mod(Math.atan2(fa, fb) / 6.2832, 1);
+    if (fr > 0.945 && fr < 1.035) {
+      const m = turn * 60, k = Math.round(m) % 60, major = k % 5 === 0;
+      if (Math.abs(m - Math.round(m)) < 0.17 && (major || fr < 0.995)) {
+        const on = k <= now, head = k === now;
+        L = head ? 1 : on ? (major ? 0.88 : 0.68) : 0.3; em = head ? 1.3 : on ? 0.45 : 0; g = stroke(1.5708 - turn * 6.2832); solid = true;
+      }
+    } else if (Math.abs(fr - 1.065) < 0.011 || Math.abs(fr - 0.925) < 0.007) {
+      L = 0.5 + 0.35 * Math.max(0, Math.cos(turn * 6.2832 + 0.9)); g = stroke(-turn * 6.2832); em = burst; solid = true;
+    }
+ 
+    for (const [ha, len, wid, br] of hands) {
+      const c = Math.cos(ha), s = Math.sin(ha), along = fa * c + fb * s, off = Math.abs(-fa * s + fb * c);
+      if (along < -0.1 || along > len) continue;
+      const loop = Math.abs(Math.hypot(along - len * 0.72, off) - wid * 1.9);
+      const body = off < wid * (1 - along / len) + 0.006 && Math.abs(along - len * 0.72) > wid * 1.9;
+      if (body || loop < 0.009) { L = br; g = -1; em = 0.25 + burst; solid = true; }
+    }
+    {
+      const along = fa * sc + fb * sn, off = Math.abs(-fa * sn + fb * sc);
+      if ((along > -0.2 && along < 0.9 && off < 0.009) || Math.hypot(along + 0.17, off) < 0.032) { L = 1; g = -1; em = 0.55 + burst; solid = true; }
+    }
+    if (fr < 0.055) { L = fr < 0.022 ? 0.2 : 1 - fr * 6; g = fr < 0.022 ? gi('@') : -1; em = 0.8 + burst; solid = true; }
+ 
+    let hot = 0;
+    if (burst > 0.02) {
+      const wave = (0.5 - burst) * 3, ang = Math.atan2(vy, vx);
+      const ray = Math.max(0, Math.sin(ang * 11 + t * 1.5 + 2 * Math.sin(ang * 3 - t))) ** 4 * burst * 0.45 / (1 + dist * 1.2);
+      const ring = burst * 0.6 * (1 - ss(0.006, 0.022, Math.abs(dist - wave)));
+      const v = Math.max(ray, ring);
+      if (v > 0.08) { hot = v; L = Math.max(L, v); if (!solid || v > 0.5) g = ring > ray ? gi('o') : stroke(ang); em = Math.max(em, v); solid = true; }
+    }
+    let R = 0, G = 0, B = 0;
+    if (solid) {
+      L = clamp(L, 0, 1);
+      if (g < 0) g = L < 0.035 ? 0 : 1 + (Math.min(L, 0.999) * 15 | 0);
+      ramp(L); const h = clamp(hot, 0, 1) * 0.7;
+      R = col[0] + (255 - col[0]) * h; G = col[1] + (250 - col[1]) * h; B = col[2] + (215 - col[2]) * h;
+    } else {
+      const band = hash(x >> 1, 3), k = (0.25 + 0.75 * band) * (dist < 1 ? 0.55 : 1.2) * (0.8 + 0.2 * Math.sin(y * 0.3 + band * 40 - t));
+      g = 0; if (band > 0.3) { g = band > 0.75 ? gi('|') : gi(':'); R = 10 * k; G = 16 * k; B = 78 * k; }
+      if (dist > 1.1 && hash(x, y) > 0.988) { const s = 0.3 + 0.25 * Math.sin(t * 1.4 + hash(y, x) * 40); ramp(s); g = gi('.'); R = col[0]; G = col[1]; B = col[2]; em = s; }
+    }
+    gl[i] = g; img[o] = R; img[o + 1] = G; img[o + 2] = B;
+    em = Math.min(1.5, em);
+    e[o] = R * em; e[o + 1] = G * em; e[o + 2] = B * em; e[o + 3] = 255;
+  }
+}
+ 
+function draw() {
+  const CWID = cv.width;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const g = gl[i]; if (!g && !prevG[i]) continue;
+    prevG[i] = g;
+    const r = img[i * 4], gg = img[i * 4 + 1], b = img[i * 4 + 2]; let ga = g * CW * CH, o = y * CH * CWID + x * CW;
+    for (let py = 0; py < CH; py++, o += CWID - CW) for (let px = 0; px < CW; px++, o++, ga++) {
+      const a = g ? GA[ga] : 0; f32[o] = 0xff000000 | (b * a >> 8) << 16 | (gg * a >> 8) << 8 | (r * a >> 8);
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.putImageData(frame, 0, 0); lctx.putImageData(light, 0, 0);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [px, alpha] of [[1.7, 0.85], [6, 0.7]]) {
+    bctx.filter = `blur(${px}px)`; bctx.globalCompositeOperation = 'copy'; bctx.drawImage(lightC, 0, 0, bloom.width, bloom.height);
+    ctx.globalAlpha = alpha; ctx.drawImage(bloom, 0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+ 
+const st = { pulse: 0, back: 0, off: 0, z: 0, T: 4, wind: 0, u: 0, v: 0, over: false, lean: [0, 0], burst: 0, down: null, rev: false };
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  const vx = ((e.clientX - r.left) / r.width - 0.5) * ZOOM * ASPECT, vy = (0.5 - (e.clientY - r.top) / r.height) * ZOOM;
+  return { vx, vy, a: Math.atan2(vy, vx), x: e.clientX, y: e.clientY };
+}
+const awaken = () => { st.pulse = 0.5; st.wind += still ? 0 : 0.6; };
+cv.addEventListener('pointerdown', e => {
+  if (e.button) return;
+  cv.setPointerCapture(e.pointerId);
+  const p = pos(e); st.u = p.vx; st.v = p.vy; st.over = true; st.down = { x: p.x, y: p.y, last: p.a, start: performance.now(), drag: false };
+});
+cv.addEventListener('pointermove', e => {
+  const p = pos(e), d = st.down; st.u = p.vx; st.v = p.vy; st.over = true;
+  if (!d) return;
+  if (!d.drag && !st.rev && Math.hypot(p.x - d.x, p.y - d.y) > 7) d.drag = true;
+  if (d.drag) {
+    let da = p.a - d.last; da -= 6.2832 * Math.round(da / 6.2832); d.last = p.a;
+    st.wind = clamp(st.wind - da * 1.4, -6, 6); st.off -= da / 6.2832 * 3600;
+  }
+});
+function release(cancel) {
+  const d = st.down; if (!d) return;
+  if (!cancel && !d.drag && !st.rev) awaken();
+  st.down = null; st.rev = false;
+}
+cv.addEventListener('pointerup', () => release(false));
+cv.addEventListener('pointercancel', () => release(true));
+cv.addEventListener('pointerleave', () => { st.over = false; });
+cv.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); awaken(); }
+  if (e.key === 'ArrowLeft') st.wind -= 1;
+  if (e.key === 'ArrowRight') st.wind += 1;
+});
+ 
+let last = 0;
+function tick(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t;
+  const d = st.down;
+  if (d && !d.drag && performance.now() - d.start > 350) st.rev = true;
+  st.back += ((st.rev ? 1 : 0) - st.back) * (1 - Math.exp(-dt * 2));
+  const flow = (1 - 1.5 * st.back) * (still ? 0.25 : 1) + st.wind;
+  st.T += dt * flow; st.z += dt * flow * 0.28; st.wind *= Math.exp(-dt * 1.4);
+  const tx = st.over ? clamp(-st.v * 0.35, -0.35, 0.35) : 0, ty = st.over ? clamp(st.u * 0.3, -0.45, 0.45) : 0;
+  const k = 1 - Math.exp(-dt * 4);
+  st.lean[0] += (tx - st.lean[0]) * k; st.lean[1] += (ty - st.lean[1]) * k;
+  st.pulse *= Math.exp(-dt * 1.4); st.burst += (st.pulse - st.burst) * (1 - Math.exp(-dt * 5));
+  if (st.rev) st.off -= dt * 10 * st.back; else if (!st.down) st.off *= Math.exp(-dt * 1.8);
+  if (Math.abs(st.off) < 0.5) st.off = 0;
+  const date = new Date(), clock = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds() + date.getMilliseconds() / 1000 + st.off;
+  shade(t, st.z, st.T, st.lean, st.burst, st.rev, clock);
+  draw();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+ 
