@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRACTURE</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px/1.5 Consolas, Menlo, monospace; }
+  main { width: min(96vw, calc(100vh * 1440 / 954)); }
+  a.home { position: fixed; top: 16px; left: 16px; z-index: 1; color: #bbb; text-decoration: none; letter-spacing: .05em; }
+  a.home:hover { color: #fff; }
+  canvas { display: block; width: 100%; aspect-ratio: 1440 / 954; background: #020203; touch-action: none; }
+</style>
+</head>
+<body>
+<a class="home" href="shapes.html">[SHAPES]</a>
+<main>
+  <canvas id="c" width="1440" height="954" role="img" aria-label="ASCII shape: a floating twenty-sided solid above a grid floor that drifts away from the cursor and shatters when clicked"></canvas>
+</main>
+<script>
+const W = 240, H = 106, N = W * H, CW = 6, CH = 9, ASPECT = W * CW / (H * CH), ZOOM = 2.0;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dbg = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+ 
+const RAMP = " .:-=+*x%#&$8MW@", GL = RAMP + "|/\\o~^", gi = c => GL.indexOf(c);
+const GA = new Uint8Array(GL.length * CW * CH);
+{
+  const atlas = Object.assign(document.createElement('canvas'), { width: GL.length * CW, height: CH }), a = atlas.getContext('2d', { willReadFrequently: true });
+  a.font = `bold ${CH - 1}px Consolas, Menlo, monospace`; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillStyle = '#fff';
+  [...GL].forEach((g, i) => a.fillText(g, i * CW + CW / 2, CH / 2 + 1, CW));
+  const px = a.getImageData(0, 0, atlas.width, CH).data;
+  for (let g = 0; g < GL.length; g++) for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) GA[(g * CH + y) * CW + x] = px[(y * atlas.width + g * CW + x) * 4 + 3];
+}
+const small = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const img = { data: new Uint8ClampedArray(N * 4) };
+const frame = ctx.createImageData(cv.width, cv.height), f32 = new Uint32Array(frame.data.buffer), prevG = new Uint8Array(N);
+const lightC = small(W, H), lctx = lightC.getContext('2d'), light = lctx.createImageData(W, H);
+const bloom = small(cv.width >> 2, cv.height >> 2), bctx = bloom.getContext('2d');
+ 
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+ 
+const PHI = (1 + Math.sqrt(5)) / 2, RAD = 0.56;
+const V = [];
+for (const a of [-1, 1]) for (const b of [-1, 1]) V.push([0, a, b * PHI], [a, b * PHI, 0], [b * PHI, 0, a]);
+for (const v of V) { const l = Math.hypot(...v) / RAD; v[0] /= l; v[1] /= l; v[2] /= l; }
+const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+let EL = 9;
+for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) EL = Math.min(EL, d3(V[i], V[j]));
+const F = [];
+for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) for (let k = j + 1; k < 12; k++) {
+  if (Math.abs(d3(V[i], V[j]) - EL) > 1e-6 || Math.abs(d3(V[j], V[k]) - EL) > 1e-6 || Math.abs(d3(V[i], V[k]) - EL) > 1e-6) continue;
+  const n = cross(sub(V[j], V[i]), sub(V[k], V[i]));
+  F.push(dot(n, V[i]) > 0 ? [i, j, k] : [i, k, j]);
+}
+const NF = F.length, TS = 17, TR = new Float64Array(NF * TS);
+const RUNE = F.map((f, i) => [i % 3, hash(i, 5) > 0.5 ? (i + 1) % 3 : -1]);
+const SPREAD = F.map((f, i) => 0.85 + 0.5 * hash(i, 3));
+ 
+const LX = -0.42, LY = 0.24, LZ = 0.875;
+const HXv = LX / Math.hypot(LX, LY, LZ + 1), HYv = LY / Math.hypot(LX, LY, LZ + 1), HZv = (LZ + 1) / Math.hypot(LX, LY, LZ + 1);
+const HOR = -0.42, FLOOR_K = 0.55, SHY = -0.8;
+ 
+const M = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+function rotate(wx, wy, wz) {
+  const a = Math.hypot(wx, wy, wz); if (a < 1e-7) return;
+  const kx = wx / a, ky = wy / a, kz = wz / a, c = Math.cos(a), s = Math.sin(a), C = 1 - c;
+  const R = [c + kx * kx * C, kx * ky * C - kz * s, kx * kz * C + ky * s, ky * kx * C + kz * s, c + ky * ky * C, ky * kz * C - kx * s, kz * kx * C - ky * s, kz * ky * C + kx * s, c + kz * kz * C];
+  const T = M.slice();
+  for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) M[r * 3 + q] = R[r * 3] * T[q] + R[r * 3 + 1] * T[3 + q] + R[r * 3 + 2] * T[6 + q];
+  let l = Math.hypot(M[0], M[3], M[6]); M[0] /= l; M[3] /= l; M[6] /= l;
+  let d = M[0] * M[1] + M[3] * M[4] + M[6] * M[7]; M[1] -= d * M[0]; M[4] -= d * M[3]; M[7] -= d * M[6];
+  l = Math.hypot(M[1], M[4], M[7]); M[1] /= l; M[4] /= l; M[7] /= l;
+  M[2] = M[3] * M[7] - M[6] * M[4]; M[5] = M[6] * M[1] - M[0] * M[7]; M[8] = M[0] * M[4] - M[3] * M[1];
+}
+ 
+function build(px0, py0, ex) {
+  const W3 = V.map(v => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2] + px0, M[3] * v[0] + M[4] * v[1] + M[5] * v[2] + py0, M[6] * v[0] + M[7] * v[1] + M[8] * v[2]]);
+  for (let f = 0; f < NF; f++) {
+    const [a, b, c] = F[f].map(i => W3[i]), cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
+    const n = cross(sub(b, a), sub(c, a)), nl = Math.hypot(...n); n[0] /= nl; n[1] /= nl; n[2] /= nl;
+    const k = ex * SPREAD[f], sh = 1 - 0.18 * clamp(ex, 0, 1), o = TR, base = f * TS;
+    const P = [a, b, c].map(p => [cx + (p[0] - cx) * sh + n[0] * k, cy + (p[1] - cy) * sh + n[1] * k, cz + (p[2] - cz) * sh + n[2] * k]);
+    for (let q = 0; q < 3; q++) { o[base + q * 3] = P[q][0]; o[base + q * 3 + 1] = P[q][1]; o[base + q * 3 + 2] = P[q][2]; }
+    const den = (P[1][1] - P[2][1]) * (P[0][0] - P[2][0]) + (P[2][0] - P[1][0]) * (P[0][1] - P[2][1]);
+    if (Math.abs(den) < 1e-9) { o[base + 9] = 1; o[base + 10] = -1; continue; }
+    o[base + 9] = Math.min(P[0][0], P[1][0], P[2][0]); o[base + 10] = Math.max(P[0][0], P[1][0], P[2][0]);
+    o[base + 11] = Math.min(P[0][1], P[1][1], P[2][1]); o[base + 12] = Math.max(P[0][1], P[1][1], P[2][1]);
+    o[base + 13] = den; o[base + 14] = n[0]; o[base + 15] = n[1]; o[base + 16] = n[2];
+  }
+}
+ 
+const gl = new Uint8Array(N);
+function shade(t, pos, ex, power, blaze, age, height) {
+  const d = img.data, e = light.data, rc = 0.17 + 0.06 * clamp(ex, 0, 1), sScale = 1 - 0.35 * height;
+  const fs = FLOOR_K / (HOR - SHY), fx0 = pos[0] * fs;
+  const r1 = age < 2 ? age * 2.2 : -1, r2 = age > 1.5 && age < 3.5 ? (age - 1.5) * 2.6 : -1;
+  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
+    const px = ((x + 0.5) / W - 0.5) * ZOOM * ASPECT, py = (0.5 - (y + 0.5) / H) * ZOOM;
+    let best = -1e9, bf = -1, B0 = 0, B1 = 0, B2 = 0;
+    for (let f = 0; f < NF; f++) {
+      const b = f * TS;
+      if (px < TR[b + 9] || px > TR[b + 10] || py < TR[b + 11] || py > TR[b + 12]) continue;
+      const x2 = TR[b + 6], y2 = TR[b + 7], den = TR[b + 13];
+      const b0 = ((TR[b + 4] - y2) * (px - x2) + (x2 - TR[b + 3]) * (py - y2)) / den; if (b0 < 0) continue;
+      const b1 = ((y2 - TR[b + 1]) * (px - x2) + (TR[b] - x2) * (py - y2)) / den; if (b1 < 0) continue;
+      const b2 = 1 - b0 - b1; if (b2 < 0) continue;
+      const z = b0 * TR[b + 2] + b1 * TR[b + 5] + b2 * TR[b + 8];
+      if (z > best) { best = z; bf = f; B0 = b0; B1 = b1; B2 = b2; }
+    }
+    let L = 0, g = 0, R_ = 0, em = 0, hot = 0;
+    const dcx = px - pos[0], dcy = py - pos[1], dc = Math.hypot(dcx, dcy);
+    const coreZ = dc < rc ? Math.sqrt(rc * rc - dc * dc) : -1e9;
+    if (coreZ > best) {
+      const s = 1 - dc / rc;
+      L = clamp(0.35 + 0.5 * s + 0.5 * power * s, 0, 1.1); hot = power * (0.6 + 0.8 * s);
+      g = dc < rc * 0.45 && power > 0.3 ? gi('@') : 1 + (clamp(L, 0, 0.999) * 15 | 0);
+      R_ = clamp(L, 0, 1) * 255; em = Math.min(1.6, hot);
+    } else if (bf >= 0) {
+      const b = bf * TS; let nx = TR[b + 14], ny = TR[b + 15], nz = TR[b + 16], back = nz < 0;
+      if (back) { nx = -nx; ny = -ny; nz = -nz; }
+      const sheen = Math.max(0, nx * HXv + ny * HYv + nz * HZv) ** 22;
+      L = 0.2 + 0.68 * Math.max(0, nx * LX + ny * LY + nz * LZ) + 0.5 * sheen;
+      const bs = [B0, B1, B2], mb = Math.min(B0, B1, B2), dev = Math.max(Math.abs(B0 - 1 / 3), Math.abs(B1 - 1 / 3), Math.abs(B2 - 1 / 3));
+      let groove = 0, bev = 0;
+      if (mb < 0.035) bev = 0.45;
+      else if (Math.abs(mb - 0.15) < 0.014) groove = 1;
+      else if (Math.abs(mb - 0.15) < 0.03) bev = mb > 0.15 ? 0.3 : -0.2;
+      for (const rv of RUNE[bf]) {
+        if (rv < 0) continue;
+        const j = (rv + 1) % 3, k = (rv + 2) % 3;
+        if (Math.abs(bs[j] - bs[k]) < 0.018 && bs[rv] > 0.42 && bs[rv] < 0.7) groove = 1;
+      }
+      if (dev < 0.075) { const h = 1 - dev / 0.075; L += 0.3 * h; bev = 0; hot = power * h * 1.3; }
+      L *= 0.975 + 0.05 * hash(x, y);
+      if (groove) { L *= 0.08; hot = Math.max(hot, blaze); } else L += 0.27 * bev;
+      if (back) { L *= 0.35; hot = Math.max(hot, power * 0.35 * clamp(ex * 2, 0, 1)); }
+      L = clamp(L + hot * 0.7, 0, 1.15);
+      g = L < 0.035 ? 0 : 1 + (clamp(L, 0, 0.999) * 15 | 0);
+      R_ = clamp(L, 0, 1) * 250;
+      em = Math.min(1.5, hot * 0.9 + (L > 0.93 ? 0.22 : 0) + sheen * 0.25);
+    } else if (py < HOR) {
+      const Z = FLOOR_K / (HOR - py), X = px * Z, fade = 1 - ss(1.2, 3.2, Z);
+      const gx = X * 2.2, gz = Z * 2.2 + t * 0.15, onDot = Math.abs(gx - Math.round(gx)) < 0.12 * Z && Math.abs(gz - Math.round(gz)) < 0.09 * Z * Z;
+      const ex2 = (px - pos[0]) / (0.62 * sScale), ey2 = (py - SHY) / (0.085 * sScale), inShadow = ex2 * ex2 + ey2 * ey2 < 1;
+      const rf = Math.hypot(X - fx0, (Z - fs) * 1.6);
+      let wave = 0;
+      for (const [r, s] of [[r1, 1], [r2, 1.3]]) if (r > 0) { const off = Math.abs(rf - r); if (off < 0.09) wave = Math.max(wave, s * (1 - off / 0.09) * (1 - ss(1.2, 4, r))); }
+      if (wave > 0.05) { L = wave; g = wave > 0.5 ? gi('~') : gi('-'); R_ = 255 * clamp(wave, 0, 1); em = wave * 0.9; }
+      else if (inShadow) { const k = 1 - Math.sqrt(ex2 * ex2 + ey2 * ey2); if (k > 0.15 && hash(x, y + 1) > 0.5) { g = gi('.'); R_ = 12; } }
+      else if (onDot) { L = 0.25 + 0.55 * fade; g = Z < 1.1 ? gi('+') : gi('.'); R_ = 255 * L * fade + 30; em = 0.15 * fade; }
+    } else {
+      if (Math.abs(py - HOR) < 0.012) { g = gi('-'); R_ = 40; }
+      else { const h = hash(x, y); if (h > 0.986) { const tw = 0.5 + 0.5 * Math.sin(t * 2 + h * 900); g = gi(tw > 0.7 ? '+' : '.'); R_ = 50 + 90 * tw; } }
+    }
+    if (age < 0.6) {
+      const ang = Math.atan2(dcy, dcx), a = (ang / 6.2832 + 0.5) * 40, bin = Math.floor(a), fr = Math.abs(a - bin - 0.5);
+      const rs = age * 2.4 * (0.6 + 0.8 * hash(bin, 9));
+      if (fr < 0.22 && Math.abs(dc - rs) < 0.04) { const v = 1 - age / 0.6; if (v > L * 0.6) { g = gi('*'); R_ = 255; em = Math.max(em, v); } }
+    }
+    gl[i] = g; d[o] = d[o + 1] = d[o + 2] = R_; d[o + 3] = 255;
+    e[o] = e[o + 1] = e[o + 2] = R_ * em; e[o + 3] = 255;
+  }
+}
+ 
+function draw(invert) {
+  const c = img.data, CWID = cv.width;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const g = gl[i]; if (!g && !prevG[i]) continue;
+    prevG[i] = g;
+    const r = c[i * 4], gg = c[i * 4 + 1], b = c[i * 4 + 2]; let ga = g * CW * CH, o = y * CH * CWID + x * CW;
+    for (let py = 0; py < CH; py++, o += CWID - CW) for (let px = 0; px < CW; px++, o++, ga++) {
+      const a = g ? GA[ga] : 0; f32[o] = a ? 0xff000000 | (b * a >> 8) << 16 | (gg * a >> 8) << 8 | (r * a >> 8) : 0xff000000;
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.putImageData(frame, 0, 0); lctx.putImageData(light, 0, 0);
+  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
+  for (const [px, alpha] of [[1.7, 0.85], [6, 0.7]]) {
+    bctx.filter = `blur(${px}px)`; bctx.globalCompositeOperation = 'copy'; bctx.drawImage(lightC, 0, 0, bloom.width, bloom.height);
+    ctx.globalAlpha = alpha; ctx.drawImage(bloom, 0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1;
+  if (invert) { ctx.globalCompositeOperation = 'difference'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  ctx.globalCompositeOperation = 'source-over';
+}
+ 
+const HOME = [0, 0.12];
+const st = { u: null, v: null, pos: [0, 0.12], vel: [0, 0], w: [0.12, 0.35, 0.05], clickT: -99, kick2: true };
+const IDLE = [0.12, 0.35, 0.05];
+let last = 0;
+function exAt(age) {
+  if (age < 0.22) { const k = age / 0.22; return 0.75 * (1 - (1 - k) ** 3); }
+  if (age < 1.3) return 0.75 + 0.15 * (age - 0.22) / 1.08;
+  if (age < 1.5) { const k = (age - 1.3) / 0.2; return 0.9 * (1 - k * k * k); }
+  const a = age - 1.5; return -0.05 * Math.exp(-a * 7) * Math.cos(a * 38);
+}
+function tick(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t;
+  let target = HOME;
+  if (st.u !== null) {
+    const cx = (st.u - 0.5) * ZOOM * ASPECT, cy = (0.5 - st.v) * ZOOM, dx = HOME[0] - cx, dy = HOME[1] - cy, dd = Math.hypot(dx, dy) || 1e-3;
+    const f = 1 - ss(0.25, 1.15, dd);
+    target = [HOME[0] + dx / dd * 0.55 * f, HOME[1] + dy / dd * 0.3 * f];
+  }
+  const k = 1 - Math.exp(-dt * 4.5), ox = st.pos[0], oy = st.pos[1];
+  st.pos[0] += (target[0] - st.pos[0]) * k; st.pos[1] += (target[1] - st.pos[1]) * k;
+  st.vel = [(st.pos[0] - ox) / dt, (st.pos[1] - oy) / dt];
+  if (!still) { st.w[0] += -st.vel[1] * dt * 9; st.w[1] += st.vel[0] * dt * 9; }
+  const idle = still ? [0, 0.15, 0] : IDLE, damp = 1 - Math.exp(-dt * 0.8);
+  for (let q = 0; q < 3; q++) { st.w[q] += (idle[q] - st.w[q]) * damp; st.w[q] = clamp(st.w[q], -9, 9); }
+  let age = t - st.clickT;
+  if (age >= 1.5 && !st.kick2) { st.kick2 = true; if (!still) { st.w[0] += 3 * (hash(t, 1) - 0.5); st.w[1] += 4; } }
+  rotate(st.w[0] * dt, st.w[1] * dt, st.w[2] * dt);
+  if ('age' in dbg) age = +dbg.age;
+  const agit = ss(0.6, 4, Math.hypot(st.w[0] - idle[0], st.w[1] - idle[1], st.w[2] - idle[2]));
+  const ex = age < 4 ? exAt(age) : 0;
+  const power = Math.max(0.15 + 0.85 * agit, age < 1.5 ? 1.2 : 1.6 * Math.exp(-(age - 1.5) / 0.6));
+  const blaze = age < 1.5 ? 0.8 * ss(0, 0.2, age) : 1.3 * Math.exp(-(age - 1.5) / 0.3);
+  const bob = still ? 0 : 0.045 * Math.sin(t * 1.3), height = clamp((st.pos[1] + bob - HOME[1]) / 0.5 + 0.5, 0, 1);
+  const p = [st.pos[0], st.pos[1] + bob];
+  build(p[0], p[1], ex);
+  shade(t, p, ex, power, blaze, age, height);
+  draw(!still && age >= 1.5 && age < 1.58);
+  requestAnimationFrame(tick);
+}
+addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); st.u = (e.clientX - r.left) / r.width; st.v = (e.clientY - r.top) / r.height; });
+addEventListener('pointerleave', () => { st.u = st.v = null; });
+addEventListener('pointerdown', e => {
+  if (e.target.closest('a')) return;
+  if (last - st.clickT > 2.2) { st.clickT = last; st.kick2 = false; if (!still) { st.w[0] += 4 * (hash(last, 2) - 0.5); st.w[2] += 3 * (hash(last, 4) - 0.5); } }
+});
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+ 
