@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>INTERNET MONARCH</title>
     <style>
-
+ 
                 .message-box {
             display: block;
             white-space: normal;
@@ -20,22 +20,22 @@
             animation: fadeIn 0.8s ease-in 0.3s forwards;
             transition: border-color 0.3s, background-color 0.3s;
         }
-
+ 
         .message-box:hover,
         .message-box:focus-visible {
             border-color: #4A6B4A;
             background-color: rgba(74, 107, 74, 0.06);
         }
-
+ 
         .message-box-title {
             display: block;
             color: #2C2420;
         }
-
+ 
         .message-box-title .prompt {
             margin-right: 8px;
         }
-
+ 
         .message-box-sub {
             display: block;
             margin-top: 4px;
@@ -43,7 +43,7 @@
             font-style: italic;
             font-size: 0.9rem;
         }
-
+ 
         @media (max-width: 480px) {
             .message-box {
                 margin-left: 10px;
@@ -70,7 +70,7 @@
             font-size: 16px;
         }
         
-
+ 
         @media (max-width: 768px) {
             body {
                 font-size: 14px;
@@ -85,7 +85,7 @@
             }
         }
         
-
+ 
         ::-webkit-scrollbar {
             width: 12px;
         }
@@ -280,7 +280,7 @@
             }
         }
         
-
+ 
         @media (max-width: 768px) {
             .desktop-only {
                 display: none;
@@ -300,9 +300,10 @@
             <a href="art.html" class="nav-button" style="color:#4A6B4A;">[ART 01]</a>
             <a href="art02.html" class="nav-button" style="color:#4A6B4A;">[ART 02]</a>
             <a href="scribble.html" class="nav-button" style="color:#4A6B4A;">[My Scribbles]</a>
+            <a href="shard.html" class="nav-button" style="color:#4A6B4A;">[SHARD]</a>
         </div>
     </div>
-
+ 
     <div class="terminal-container">
         <a href="messages.html" id="message-box" class="message-box"><span class="message-box-title"><span class="prompt">></span>LEAVE A MESSAGE<span class="cursor"></span></span><span class="message-box-sub">say something. it stays here forever.</span></a>
         <div class="terminal-line" style="animation-delay: 0s">SYSTEM v1.5</div>
@@ -315,9 +316,9 @@
             <span class="cursor"></span>
         </div>
     </div>
-
+ 
     <script>
-
+ 
         const loginSteps = [
             "> Have you ever read the obituaries of lost addicts?",
             "> They are the biggest bunch of bullshit that I've ever heard.",
@@ -342,12 +343,13 @@
             "blog - Open the blog page",
             "about - Show current admin information",
             "messages - Open the message board",
+            "shard - Open the shard",
             "help - Show available commands",
             "clear - Clear the terminal",
             "",
             "Type a command and press ENTER"
         ];
-
+ 
         let currentStep = 0;
         const loginContainer = document.getElementById('login-sequence');
         const inputContainer = document.getElementById('input-container');
@@ -356,8 +358,8 @@
         let inputEnabled = false;
         let currentInput = '';
         let isMobile = window.innerWidth <= 768;
-
-
+ 
+ 
         function startSequence() {
             if (currentStep < loginSteps.length) {
                 const newLine = document.createElement('div');
@@ -368,10 +370,10 @@
                 
                 currentStep++;
                 
-
+ 
                 setTimeout(startSequence, 200);
                 
-
+ 
                 if (currentStep === loginSteps.length && !isMobile) {
                     setTimeout(() => {
                         inputContainer.style.display = 'flex';
@@ -380,11 +382,11 @@
                 }
             }
         }
-
-
+ 
+ 
         setTimeout(startSequence, 500);
-
-
+ 
+ 
         if (!isMobile) {
             document.addEventListener('keydown', function(e) {
                 if (!inputEnabled) return;
@@ -392,37 +394,37 @@
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     
-
+ 
                     const command = currentInput.trim().toLowerCase();
                     
-
+ 
                     const commandLine = document.createElement('div');
                     commandLine.className = 'terminal-line';
                     commandLine.textContent = '> ' + command;
                     commandHistory.appendChild(commandLine);
                     
-
+ 
                     processCommand(command);
                     
-
+ 
                     currentInput = '';
                     commandDisplay.textContent = '';
                     
-
+ 
                     window.scrollTo(0, document.body.scrollHeight);
                 } else if (e.key.length === 1) {
-
+ 
                     currentInput += e.key;
                     commandDisplay.textContent = currentInput;
                 } else if (e.key === 'Backspace') {
-
+ 
                     currentInput = currentInput.slice(0, -1);
                     commandDisplay.textContent = currentInput;
                 }
             });
         }
-
-
+ 
+ 
         function processCommand(command) {
             switch(command) {
                 case 'blog':
@@ -431,6 +433,9 @@
                 case 'messages':
                     window.location.href = 'messages.html';
                     break;
+                case 'shard':
+                    window.location.href = 'shard.html';
+                    break;
                 case 'help':
                     const helpLines = [
                         "",
@@ -438,6 +443,7 @@
                         "------------------",
                         "blog - Open the blog page",
                         "messages - Open the message board",
+                        "shard - Open the shard",
                         "help - Show this help message",
                         "clear - Clear the terminal",
                         "about - Show system information",
@@ -484,8 +490,8 @@
                     break;
             }
         }
-
-
+ 
+ 
         function updateTime() {
             const timeElements = document.querySelectorAll('.terminal-line');
             timeElements.forEach(element => {
@@ -496,40 +502,40 @@
         }
         setInterval(updateTime, 1000);
     </script>
-
+ 
 <script>
   function updateVisitorCount(count) {
     const formatted = count.toLocaleString();
     const lines = document.querySelectorAll('.terminal-line');
     let updated = false;
-
+ 
     lines.forEach(el => {
       if (el.textContent.includes('VISITORS:')) {
-
+ 
         for (const node of el.childNodes) {
           if (node.nodeType === Node.TEXT_NODE && node.textContent.includes('VISITORS:')) {
             node.textContent = node.textContent.replace(/VISITORS:.*/, 'VISITORS: ' + formatted);
             updated = true;
           }
         }
-
+ 
         if (!updated) {
           el.textContent = '> VISITORS: ' + formatted;
           updated = true;
         }
       }
     });
-
+ 
     return updated;
   }
-
+ 
   function waitAndUpdate(count, retries = 20) {
     if (retries <= 0) return; 
     if (!updateVisitorCount(count)) {
       setTimeout(() => waitAndUpdate(count, retries - 1), 200);
     }
   }
-
+ 
   fetch('https://ip-counter.internetmonarch.workers.dev/')
     .then(res => res.json())
     .then(data => {
