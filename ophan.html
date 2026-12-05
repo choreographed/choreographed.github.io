@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPHAN</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px/1.5 Consolas, Menlo, monospace; }
+  main { width: min(96vw, calc(100vh * 1440 / 954)); }
+  a.home { position: fixed; top: 16px; left: 16px; z-index: 1; color: #bbb; text-decoration: none; letter-spacing: .05em; }
+  a.home:hover { color: #fff; }
+  canvas { display: block; width: 100%; aspect-ratio: 1440 / 954; background: #020203; touch-action: none; }
+</style>
+</head>
+<body>
+<a class="home" href="shapes.html">[SHAPES]</a>
+<main>
+  <canvas id="c" width="1440" height="954" role="img" aria-label="ASCII shape: interlocking wheels covered in eyes that follow the cursor, with a great eye at the centre"></canvas>
+</main>
+<script>
+const W = 240, H = 106, N = W * H, CW = 6, CH = 9, ASPECT = W * CW / (H * CH), ZOOM = 2.1, CY = 0.06;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dbg = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+ 
+const RAMP = " .:-=+*x%#&$8MW@", GL = RAMP + "|/\\oFEARNOT", gi = c => GL.indexOf(c);
+const G_RAY = [gi('-'), gi('/'), gi('|'), gi('\\')];
+const GA = new Uint8Array(GL.length * CW * CH);
+{
+  const atlas = Object.assign(document.createElement('canvas'), { width: GL.length * CW, height: CH }), a = atlas.getContext('2d', { willReadFrequently: true });
+  a.font = `bold ${CH - 1}px Consolas, Menlo, monospace`; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillStyle = '#fff';
+  [...GL].forEach((g, i) => a.fillText(g, i * CW + CW / 2, CH / 2 + 1, CW));
+  const px = a.getImageData(0, 0, atlas.width, CH).data;
+  for (let g = 0; g < GL.length; g++) for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) GA[(g * CH + y) * CW + x] = px[(y * atlas.width + g * CW + x) * 4 + 3];
+}
+const small = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const img = { data: new Uint8ClampedArray(N * 4) };
+const frame = ctx.createImageData(cv.width, cv.height), f32 = new Uint32Array(frame.data.buffer), prevG = new Uint8Array(N);
+const lightC = small(W, H), lctx = lightC.getContext('2d'), light = lctx.createImageData(W, H);
+const bloom = small(cv.width >> 2, cv.height >> 2), bctx = bloom.getContext('2d');
+ 
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const mul = (A, B) => { const C = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) C.push(A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]); return C; };
+const Rx = a => [1, 0, 0, 0, Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a)];
+const Ry = a => [Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a)];
+const Rz = a => [Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+const ap = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+ 
+const LX = -0.42, LY = 0.24, LZ = 0.875;
+const HXv = LX / Math.hypot(LX, LY, LZ + 1), HYv = LY / Math.hypot(LX, LY, LZ + 1), HZv = (LZ + 1) / Math.hypot(LX, LY, LZ + 1);
+const RINGS = [{ R: 0.78, r: 0.05, ne: 10 }, { R: 0.78, r: 0.05, ne: 10 }, { R: 0.55, r: 0.045, ne: 7 }];
+const NU = 560, NV = 14, CELLW = ZOOM * ASPECT / W, CELLH = ZOOM / H;
+const WINGS = [1.15, 1.99, 0.2, 2.94, -0.95, -2.19];
+const TEXT = "F E A R   N O T";
+ 
+const zb = new Float32Array(N), Lb = new Float32Array(N), Hb = new Float32Array(N), gO = new Int16Array(N);
+const toCell = (x, y) => [(x / (ZOOM * ASPECT) + 0.5) * W, (0.5 - (y - CY) / ZOOM) * H];
+ 
+function ringMat(k, ph, al) {
+  const f = 1 - al;
+  if (k === 0) return mul(Rx(ph * 0.55 * f + 0.35 * f), Ry(0.25 * f));
+  if (k === 1) return mul(Ry((Math.PI / 2 + ph * 0.45) * f), Rx(0.3 * f));
+  return mul(Rx((Math.PI / 2 + ph * 0.7) * f), Rz(ph * 0.3 * f));
+}
+ 
+function drawEye(cx, cy, z, rad, sc, open, look, power, id) {
+  const rex = rad / CELLW * sc, rey = rad / CELLH * sc, x0 = Math.max(0, Math.floor(cx - rex)), x1 = Math.min(W - 1, Math.ceil(cx + rex)), y0 = Math.max(0, Math.floor(cy - rey)), y1 = Math.min(H - 1, Math.ceil(cy + rey));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const c = y * W + x; if (z < zb[c] - 0.04) continue;
+    const dx = (x + 0.5 - cx) / rex, dy = (y + 0.5 - cy) / rey; if (Math.abs(dx) >= 1) continue;
+    const lid = 0.62 * open * (1 - dx * dx), ad = Math.abs(dy);
+    if (open < 0.08) { if (ad < 0.12) { zb[c] = z; Lb[c] = 0.5; Hb[c] = 0; gO[c] = gi('-'); } continue; }
+    if (ad > lid) continue;
+    zb[c] = z; gO[c] = -1;
+    if (ad > lid - 0.13) { Lb[c] = 0.55; Hb[c] = 0; gO[c] = gi('-'); continue; }
+    const qx = dx - look[0] * 0.38, qy = dy - look[1] * 0.3, dp = Math.hypot(qx, qy * 1.2);
+    if (dp < 0.2) { Lb[c] = 0.05 + power; Hb[c] = power * 1.3; if (power > 0.45) gO[c] = gi('@'); }
+    else if (dp < 0.44) { Lb[c] = 0.42 + 0.18 * Math.cos(Math.atan2(qy, qx) * 12 + id); Hb[c] = power * 0.45; }
+    else { Lb[c] = 0.84; Hb[c] = power * 0.12; }
+  }
+}
+ 
+function shade(t, ph, al, power, blaze, age, cur, startle) {
+  zb.fill(-1e9); Lb.fill(0); Hb.fill(0); gO.fill(-1);
+  const Ms = RINGS.map((r, k) => ringMat(k, ph, al));
+  for (let k = 0; k < 3; k++) {
+    const { R, r } = RINGS[k], Mk = Ms[k];
+    for (let iu = 0; iu < NU; iu++) {
+      const u = iu / NU * 6.2832, cu = Math.cos(u), su = Math.sin(u), notch = ((u * 48 / 6.2832) % 1) < 0.1;
+      for (let iv = 0; iv < NV; iv++) {
+        const v = iv / NV * 6.2832, cvv = Math.cos(v), sv = Math.sin(v);
+        const p = ap(Mk, [(R + r * cvv) * cu, (R + r * cvv) * su, r * sv]), n = ap(Mk, [cvv * cu, cvv * su, sv]);
+        const [fx, fy] = toCell(p[0], p[1]), x = fx | 0, y = fy | 0;
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const c = y * W + x; if (p[2] <= zb[c]) continue;
+        const sheen = Math.max(0, n[0] * HXv + n[1] * HYv + n[2] * HZv) ** 22;
+        let L = 0.2 + 0.68 * Math.max(0, n[0] * LX + n[1] * LY + n[2] * LZ) + 0.5 * sheen, h = 0;
+        if (n[2] < 0) L *= 0.45;
+        if (notch && cvv > 0.3) { L *= 0.12; h = blaze; } else if (Math.abs(sv) > 0.93) L += 0.12;
+        zb[c] = p[2]; Lb[c] = L * (0.975 + 0.05 * hash(x, y)); Hb[c] = h;
+      }
+    }
+  }
+  let id = 0;
+  for (let k = 0; k < 3; k++) {
+    const { R, r, ne } = RINGS[k], Mk = Ms[k];
+    for (let j = 0; j < ne; j++, id++) {
+      const u = j * 6.2832 / ne + k * 0.3, cu = Math.cos(u), su = Math.sin(u);
+      const n = ap(Mk, [cu, su, 0]); if (n[2] < 0.25) continue;
+      const p = ap(Mk, [(R + r) * cu, (R + r) * su, 0]), [cx, cy] = toCell(p[0], p[1]);
+      const per = 4 + 5 * hash(id, 1), tb = (t + hash(id, 2) * per) % per;
+      let open = tb < 0.2 ? Math.abs(tb - 0.1) / 0.1 : 1;
+      open *= clamp(1 - startle * 1.6 + hash(id, 4) * 0.6, 0, 1);
+      if (age < 0.15) open = 0; else if (age < 0.4) open = 1.2;
+      drawEye(cx, cy, p[2] + r, 0.07, 0.45 + 0.55 * n[2], open, lookAt(cx, cy, cur, t, id), power, id);
+    }
+  }
+  {
+    const [cx, cy] = toCell(0, 0);
+    let open = 1 - 0.7 * startle; if (age < 0.15) open = 0; else if (age < 0.4) open = 1.15;
+    drawEye(cx, cy, 0.06, 0.18, 1, open, lookAt(cx, cy, cur, t, 99), Math.min(1.6, power * 1.2), 99);
+  }
+  const d = img.data, e = light.data, [ox, oy] = toCell(0, 0), wingG = age < 2.8 ? ss(0.2, 0.9, age) * (1 - ss(2, 2.8, age)) : 0;
+  const tA = age < 2.9 ? ss(0.55, 0.95, age) * (1 - ss(2.2, 2.9, age)) : 0, tRow = H - 9, tCol = Math.floor((W - TEXT.length) / 2);
+  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
+    let L = 0, g = 0, R_ = 0, em = 0;
+    if (zb[i] > -1e8) {
+      L = clamp(Lb[i] + Hb[i] * 0.7, 0, 1.15);
+      g = gO[i] >= 0 ? gO[i] : L < 0.035 ? 0 : 1 + (clamp(L, 0, 0.999) * 15 | 0);
+      R_ = clamp(L, 0, 1) * 250; em = Math.min(1.5, Hb[i] * 0.9 + (L > 0.93 ? 0.2 : 0));
+    } else {
+      const vx = (x + 0.5 - ox) * CELLW, vy = (oy - y - 0.5) * CELLH, dist = Math.hypot(vx, vy), ang = Math.atan2(vy, vx);
+      if (Math.abs(dist - 1.0) < 0.012) { g = gi(':'); R_ = 30 + 120 * power; em = 0.2 * power; }
+      else { const h = hash(x, y); if (h > 0.988) { const tw = 0.5 + 0.5 * Math.sin(t * 1.7 + h * 700); g = gi('.'); R_ = 40 + 80 * tw; } }
+      if (wingG > 0 && dist > 0.86) {
+        for (const wa of WINGS) {
+          let da = ang - wa; da -= 6.2832 * Math.round(da / 6.2832);
+          const width = 0.34 * (1 - 0.35 * (dist - 0.86) / 1.3), reach = 0.86 + 1.3 * wingG;
+          if (Math.abs(da) > width || dist > reach) continue;
+          const feather = Math.cos(da * 38 + dist * 4) > 0.2 ? 1 : 0.35, v = wingG * feather * (1 - (dist - 0.86) / (reach - 0.86 + 1e-3)) * (1 - Math.abs(da) / width * 0.6);
+          if (v > L) { L = v; g = G_RAY[Math.round((ang + da * 1.5) / 0.7854) & 3]; R_ = 255 * clamp(v, 0, 1); em = v; }
+        }
+      }
+      if (age < 2.4) for (const dl of [0.25, 0.5, 0.75]) {
+        const rr = 1.0 + (age - dl) * 1.8; if (age < dl) continue;
+        if (Math.abs(dist - rr) < 0.03) { const v = 1 - ss(0, 1.6, age - dl); if (v > L) { L = v; g = gi('o'); R_ = 255 * v; em = v; } }
+      }
+    }
+    if (tA > 0 && y === tRow && x >= tCol && x < tCol + TEXT.length && TEXT[x - tCol] !== ' ') { g = gi(TEXT[x - tCol]); R_ = 255 * tA; em = 0.8 * tA; }
+    gl[i] = g; d[o] = d[o + 1] = d[o + 2] = R_; d[o + 3] = 255;
+    e[o] = e[o + 1] = e[o + 2] = R_ * em; e[o + 3] = 255;
+  }
+}
+ 
+function lookAt(cx, cy, cur, t, id) {
+  if (!cur) return [0.7 * Math.sin(t * 0.6 + id), 0.5 * Math.cos(t * 0.45 + id * 1.7)];
+  const dx = cur[0] - cx, dy = (cur[1] - cy) * CELLH / CELLW, l = Math.hypot(dx, dy) || 1, m = Math.min(1, l / 40);
+  return [dx / l * m, dy / l * m];
+}
+ 
+const gl = new Uint8Array(N);
+function draw() {
+  const c = img.data, CWID = cv.width;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const g = gl[i]; if (!g && !prevG[i]) continue;
+    prevG[i] = g;
+    const r = c[i * 4], gg = c[i * 4 + 1], b = c[i * 4 + 2]; let ga = g * CW * CH, o = y * CH * CWID + x * CW;
+    for (let py = 0; py < CH; py++, o += CWID - CW) for (let px = 0; px < CW; px++, o++, ga++) {
+      const a = g ? GA[ga] : 0; f32[o] = a ? 0xff000000 | (b * a >> 8) << 16 | (gg * a >> 8) << 8 | (r * a >> 8) : 0xff000000;
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.putImageData(frame, 0, 0); lctx.putImageData(light, 0, 0);
+  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
+  for (const [px, alpha] of [[1.7, 0.85], [6, 0.7]]) {
+    bctx.filter = `blur(${px}px)`; bctx.globalCompositeOperation = 'copy'; bctx.drawImage(lightC, 0, 0, bloom.width, bloom.height);
+    ctx.globalAlpha = alpha; ctx.drawImage(bloom, 0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+ 
+const st = { u: null, v: null, pu: null, pv: null, ph: 0, glow: 0, startle: 0, clickT: -99 };
+let last = 0;
+function tick(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t;
+  let cur = null, dcen = 2;
+  if (st.u !== null) {
+    cur = [st.u * W, st.v * H];
+    const [ox, oy] = toCell(0, 0); dcen = Math.hypot((cur[0] - ox) * CELLW, (cur[1] - oy) * CELLH);
+    if (st.pu !== null && !still) { const sp = Math.hypot(st.u - st.pu, st.v - st.pv) / dt; if (sp > 2.2) st.startle = 1; }
+    st.pu = st.u; st.pv = st.v;
+  }
+  st.startle *= Math.exp(-dt * 2.5);
+  let age = t - st.clickT; if ('age' in dbg) age = +dbg.age;
+  const al = age < 2.8 ? ss(0.15, 0.8, age) * (1 - ss(1.9, 2.8, age)) : 0;
+  st.ph += dt * (still ? 0.15 : 0.25 + 0.75 * ss(0.2, 0.9, dcen));
+  const near = 1 - ss(0.15, 0.9, dcen);
+  st.glow += (near - st.glow) * (1 - Math.exp(-dt * 3));
+  const power = Math.max(0.08 + 0.6 * st.glow, age < 0.4 ? 0 : 1.4 * Math.exp(-(age - 0.4) / 1.2));
+  const blaze = age < 0.4 ? 0 : 1.1 * Math.exp(-(age - 0.4) / 0.8);
+  shade(t, st.ph, al, power, blaze, age, cur, st.startle);
+  draw();
+  requestAnimationFrame(tick);
+}
+addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); st.u = (e.clientX - r.left) / r.width; st.v = (e.clientY - r.top) / r.height; });
+addEventListener('pointerleave', () => { st.u = st.v = st.pu = st.pv = null; });
+addEventListener('pointerdown', e => { if (e.target.closest('a')) return; if (last - st.clickT > 3) st.clickT = last; });
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+ 
