@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BUSH</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px/1.5 Consolas, Menlo, monospace; }
+  main { width: min(96vw, calc(100vh * 1440 / 954)); }
+  a.home { position: fixed; top: 16px; left: 16px; z-index: 1; color: #bbb; text-decoration: none; letter-spacing: .05em; }
+  a.home:hover { color: #fff; }
+  canvas { display: block; width: 100%; aspect-ratio: 1440 / 954; background: #020203; touch-action: none; }
+</style>
+</head>
+<body>
+<a class="home" href="shapes.html">[SHAPES]</a>
+<main>
+  <canvas id="c" width="1440" height="954" role="img" aria-label="ASCII shape: a bush on a hillside wrapped in fire but never consumed; the cursor breathes on the flames and scatters sparks, and a click makes the fire flare white as a Voice rings outward"></canvas>
+</main>
+<script>
+const W = 240, H = 106, N = W * H, CW = 6, CH = 9, GY = H - 11, BX = W / 2, BYC = GY - 22, DM = 6;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dbg = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+ 
+const RAMP = " .:-=+*x%#&$8MW@";
+const GL = RAMP + "|/\\o()";
+const gi = c => GL.indexOf(c);
+const G_DIR = [gi('-'), gi('\\'), gi('|'), gi('/')];
+const GA = new Uint8Array(GL.length * CW * CH);
+{
+  const atlas = Object.assign(document.createElement('canvas'), { width: GL.length * CW, height: CH }), a = atlas.getContext('2d', { willReadFrequently: true });
+  a.font = `bold ${CH - 1}px Consolas, Menlo, monospace`; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillStyle = '#fff';
+  [...GL].forEach((g, i) => a.fillText(g, i * CW + CW / 2, CH / 2 + 1, CW));
+  const px = a.getImageData(0, 0, atlas.width, CH).data;
+  for (let g = 0; g < GL.length; g++) for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) GA[(g * CH + y) * CW + x] = px[(y * atlas.width + g * CW + x) * 4 + 3];
+}
+const small = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const img = { data: new Uint8ClampedArray(N * 4) };
+const frame = ctx.createImageData(cv.width, cv.height), f32 = new Uint32Array(frame.data.buffer), prevG = new Uint8Array(N);
+const lightC = small(W, H), lctx = lightC.getContext('2d'), light = lctx.createImageData(W, H);
+const bloom = small(cv.width >> 2, cv.height >> 2), bctx = bloom.getContext('2d');
+ 
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+ 
+const gyx = new Int16Array(W), ryx = new Int16Array(W);
+for (let x = 0; x < W; x++) {
+  gyx[x] = GY + Math.round(1.2 * Math.sin(x * 0.11 + 1) + hash(x, 0) * 0.8);
+  ryx[x] = Math.min(gyx[x] - 2, Math.round(GY - 9 - 9 * Math.sin(x * 0.03 + 0.5) - 5 * Math.sin(x * 0.083 + 2) - 12 * Math.exp(-(((x - 42) / 38) ** 2)) - 8 * Math.exp(-(((x - 205) / 30) ** 2))));
+}
+ 
+const h = new Float32Array(N), h2 = new Float32Array(N);
+let hA = h, hB = h2;
+const brG = new Uint8Array(N), brK = new Uint8Array(N), leaf = new Uint8Array(N), gl = new Uint8Array(N);
+const tips = [], embers = [];
+ 
+function plot(x, y, g, k) {
+  const xi = Math.round(x), yi = Math.round(y);
+  if (xi < 0 || xi >= W || yi < 0 || yi > GY) return;
+  const c = yi * W + xi; brG[c] = g; brK[c] = k;
+}
+function seg(x0, y0, x1, y1, d) {
+  const dx = x1 - x0, dy = y1 - y0;
+  let ang = Math.atan2(dy * 1.5, dx); if (ang < 0) ang += Math.PI;
+  const g = d < 1 ? gi('#') : G_DIR[Math.floor((ang + Math.PI / 8) / (Math.PI / 4)) % 4];
+  const thick = d < 1 ? 3 : d < 3 ? 2 : 1, n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.8) + 1;
+  for (let j = 0; j <= n; j++) for (let tk = 0; tk < thick; tk++) plot(x0 + dx * j / n + tk - (thick - 1) / 2, y0 + dy * j / n, g, d < 2 ? 1 : 2);
+}
+function grow(x, y, a, len, d, id, t, cur) {
+  a += 0.06 * Math.sin(t * 0.9 + id * 1.7) * (d + 1) / DM;
+  if (cur) { const ddx = cur[0] - x, ddy = (cur[1] - y) * 1.5, dd = Math.hypot(ddx, ddy); a -= Math.tanh(ddx / 8) * Math.exp(-dd / 50) * 0.3 * (d + 1) / DM * (0.6 + st.gust); }
+  const x1 = x + Math.sin(a) * len, y1 = y - Math.cos(a) * len / 1.5;
+  seg(x, y, x1, y1, d);
+  if (d >= DM - 1) tips.push(x1, y1, id);
+  if (d >= DM) return;
+  const n = d === 0 ? 3 : (d > 1 && hash(id, d) > 0.72 ? 3 : 2);
+  for (let i = 0; i < n; i++) {
+    const ca = a + (i - (n - 1) / 2) * (0.55 + 0.2 * hash(id, d + 3)) + 0.12 * (hash(id * 3 + i, d) - 0.5);
+    grow(x1, y1, ca, len * (0.72 + 0.1 * hash(id, d + 7)), d + 1, id * 3 + i + 1, t, cur);
+  }
+}
+function build(t, cur) {
+  brG.fill(0); brK.fill(0); leaf.fill(0); tips.length = 0;
+  grow(BX, GY + 1, 0, 24, 0, 1, t, cur);
+  for (let j = 0; j < tips.length; j += 3) {
+    const tx = tips[j], ty = tips[j + 1], id = tips[j + 2];
+    for (let q = 0; q < 7; q++) {
+      const xi = Math.round(tx + (hash(id, q) - 0.5) * 7), yi = Math.round(ty + (hash(q, id) - 0.5) * 4);
+      if (xi < 0 || xi >= W || yi < 0 || yi > GY) continue;
+      leaf[yi * W + xi] = 1;
+    }
+  }
+}
+ 
+function inject(voice) {
+  for (let c = 0; c < N; c++) if (brG[c] || leaf[c]) hA[c] = Math.max(hA[c], (0.9 + 0.25 * Math.random()) * (1 + 0.7 * voice));
+}
+function step(t, cur, voice) {
+  st.fk++;
+  const cool = 0.925 + 0.05 * voice, noise = 0.02 * (1 - 0.5 * voice), gust = 0.6 + st.gust;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    if (y === H - 1) { hB[i] = 0; continue; }
+    let vs = 0.35 * Math.sin(t * 0.7 + y * 0.08 + x * 0.02);
+    if (cur) { const ddx = cur[0] - x, ddy = (cur[1] - y) * 1.5; vs += Math.tanh(ddx / 6) * Math.exp(-Math.hypot(ddx, ddy) / 38) * 1.4 * gust; }
+    const o = vs >= 0 ? Math.floor(vs + Math.random()) : -Math.floor(-vs + Math.random());
+    const xs = clamp(x + o, 1, W - 2), b = (y + 1) * W + xs;
+    hB[i] = Math.max(0, (0.22 * hA[b - 1] + 0.56 * hA[b] + 0.22 * hA[b + 1]) * cool - noise * Math.random());
+  }
+  const tmp = hA; hA = hB; hB = tmp;
+  inject(voice);
+}
+ 
+function sparks(dt, t, cur, spd, voice) {
+  if (!still) {
+    const tries = 1 + Math.round(3 * voice);
+    for (let k = 0; k < tries && embers.length < 400; k++) {
+      const x = (BX - 60 + Math.random() * 120) | 0, y = (GY - 60 + Math.random() * 60) | 0;
+      if (hA[y * W + x] > 0.6) embers.push({ x, y, vx: (Math.random() - 0.5) * 6, vy: -(5 + Math.random() * 10), l: 1.5 + Math.random() * 2, m: 3.5 });
+    }
+    if (cur && spd > 0.15) for (let k = 0, n = Math.min(4, Math.ceil(spd * 3)); k < n && embers.length < 400; k++)
+      embers.push({ x: cur[0], y: cur[1], vx: (Math.random() - 0.5) * 14, vy: -(4 + Math.random() * 10), l: 0.8 + Math.random() * 1.2, m: 2 });
+  }
+  for (let k = embers.length - 1; k >= 0; k--) {
+    const p = embers[k];
+    let wx = 0.5 * Math.sin(t * 0.7 + p.y * 0.08) * 8;
+    if (cur) { const ddx = cur[0] - p.x, ddy = (cur[1] - p.y) * 1.5; wx += Math.tanh(ddx / 6) * Math.exp(-Math.hypot(ddx, ddy) / 38) * 60 * (0.6 + st.gust); }
+    p.vx += (wx - p.vx) * dt * 1.5; p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt;
+    if (p.l <= 0 || p.y < 0 || p.x < 0 || p.x >= W) embers.splice(k, 1);
+  }
+}
+ 
+function render(t, age, voice) {
+  const d = img.data, e = light.data, fk = st.fk, rings = age < 3.4;
+  for (let y = 0, i = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, i++, o += 4) {
+    let g = 0, R = 0, G = 0, B = 0, em = 0;
+    const bg = brG[i], hh = hA[i], hf = hh * (0.86 + 0.28 * hash(x + fk * 1.7, y * 1.3));
+    if (bg) {
+      const fl = 0.9 + 0.1 * Math.sin(t * 3 + x * 0.3 + y * 0.2);
+      g = bg; em = 0.15;
+      if (brK[i] === 1) { R = 125 * fl; G = 88 * fl; B = 52 * fl; } else { R = 90 * fl; G = 145 * fl; B = 60 * fl; }
+    } else if (leaf[i]) {
+      const q = hash(x, y), fl = 0.7 + 0.3 * Math.sin(t * 4 + q * 40);
+      g = gi(q < 0.34 ? '*' : q < 0.67 ? 'o' : '+'); R = 170 * fl; G = 240 * fl; B = 100 * fl; em = 0.5 * fl;
+    } else if (hf > 0.05) {
+      g = hf > 1.05 ? gi('@') : 1 + (clamp(hf / 1.05, 0, 0.999) * 15 | 0);
+      R = clamp(hf * 3, 0, 1) * (0.45 + 0.55 * ss(0, 0.3, hf)) * 255; G = clamp((hf - 0.3) * 1.5, 0, 1) * 255; B = clamp((hf - 0.85) * 2.2, 0, 1) * 255;
+      em = Math.min(1.3, hf * 0.75);
+    } else if (y >= gyx[x]) {
+      const lit = (0.3 + 0.7 * Math.exp(-(((x - BX) / 45) ** 2))) * (1 + 0.8 * voice) * (y === gyx[x] ? 1 : 0.6), q = hash(x, y);
+      if (y === gyx[x]) g = gi('='); else if (q > 0.45) g = gi(q > 0.8 ? ':' : '.');
+      R = 150 * lit; G = 108 * lit; B = 62 * lit; em = 0.08 * lit;
+    } else if (y >= ryx[x]) {
+      if (y === ryx[x]) { g = gi('-'); R = 40; G = 46; B = 66; } else if (hash(x, y) > 0.35) { g = gi('.'); R = 30; G = 35; B = 52; }
+    } else {
+      const q = hash(x, y);
+      if (q > 0.988) { const tw = 0.5 + 0.5 * Math.sin(t * 1.7 + q * 700); g = gi('.'); R = G = B = 40 + 80 * tw; }
+    }
+    if (rings && !bg && !(hf > 0.05)) {
+      const dx = x + 0.5 - BX, dy = (y + 0.5 - BYC) * 1.5, dist = Math.hypot(dx, dy);
+      for (const dl of [0, 0.3, 0.6]) {
+        if (age < dl) continue;
+        const rr = (age - dl) * 80;
+        if (Math.abs(dist - rr) < 1.1) {
+          const v = 1 - ss(0.4, 2.4, age - dl);
+          if (v > 0.02) {
+            const ang = (((Math.atan2(dy, dx) + Math.PI / 2) % Math.PI) + Math.PI) % Math.PI, idx = Math.floor((ang + Math.PI / 8) / (Math.PI / 4)) % 4;
+            g = idx === 2 ? gi(dx < 0 ? '(' : ')') : G_DIR[idx]; R = 255 * v; G = 225 * v; B = 150 * v; em = v;
+          }
+        }
+      }
+    }
+    gl[i] = g; d[o] = R; d[o + 1] = G; d[o + 2] = B; d[o + 3] = 255;
+    e[o] = R * em; e[o + 1] = G * em; e[o + 2] = B * em; e[o + 3] = 255;
+  }
+  for (const p of embers) {
+    const x = p.x | 0, y = p.y | 0; if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const i = y * W + x; if (brG[i]) continue;
+    const f = clamp(p.l / p.m, 0, 1), o = i * 4;
+    gl[i] = gi(f > 0.6 ? '*' : f > 0.3 ? '+' : '.');
+    img.data[o] = 255; img.data[o + 1] = 120 + 130 * f; img.data[o + 2] = 40 + 90 * f * f;
+    light.data[o] = img.data[o] * 0.9; light.data[o + 1] = img.data[o + 1] * 0.9; light.data[o + 2] = img.data[o + 2] * 0.9;
+  }
+}
+ 
+function draw() {
+  const c = img.data, CWID = cv.width;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const g = gl[i]; if (!g && !prevG[i]) continue;
+    prevG[i] = g;
+    const r = c[i * 4], gg = c[i * 4 + 1], b = c[i * 4 + 2]; let ga = g * CW * CH, o = y * CH * CWID + x * CW;
+    for (let py = 0; py < CH; py++, o += CWID - CW) for (let px = 0; px < CW; px++, o++, ga++) {
+      const a = g ? GA[ga] : 0; f32[o] = a ? 0xff000000 | (b * a >> 8) << 16 | (gg * a >> 8) << 8 | (r * a >> 8) : 0xff000000;
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.putImageData(frame, 0, 0); lctx.putImageData(light, 0, 0);
+  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
+  for (const [px, alpha] of [[1.7, 0.85], [6, 0.7]]) {
+    bctx.filter = `blur(${px}px)`; bctx.globalCompositeOperation = 'copy'; bctx.drawImage(lightC, 0, 0, bloom.width, bloom.height);
+    ctx.globalAlpha = alpha; ctx.drawImage(bloom, 0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+ 
+const st = { u: null, v: null, pu: null, pv: null, gust: 0, acc: 0, fk: 0, clickT: -99 };
+let last = 0;
+function tick(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t;
+  let cur = null, spd = 0;
+  if (st.u !== null) {
+    cur = [st.u * W, st.v * H];
+    if (st.pu !== null && !still) spd = Math.hypot(st.u - st.pu, st.v - st.pv) / dt;
+    st.pu = st.u; st.pv = st.v;
+  }
+  st.gust = Math.max(st.gust * Math.exp(-dt * 2), clamp(spd * 0.5, 0, 1.5));
+  let age = t - st.clickT; if ('age' in dbg) age = +dbg.age;
+  const voice = ss(0, 0.25, age) * (1 - ss(1.4, 4.2, age));
+  build(t, cur);
+  st.acc += dt;
+  const iv = still ? 1 / 8 : 1 / 24; let n = 0;
+  while (st.acc >= iv && n < 3) { step(t, cur, voice); st.acc -= iv; n++; }
+  if (n === 3) st.acc = 0;
+  sparks(dt, t, cur, spd, voice);
+  render(t, age, voice);
+  draw();
+  requestAnimationFrame(tick);
+}
+addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); st.u = (e.clientX - r.left) / r.width; st.v = (e.clientY - r.top) / r.height; });
+document.documentElement.addEventListener('pointerleave', () => { st.u = st.v = st.pu = st.pv = null; });
+addEventListener('pointerdown', e => { if (e.target.closest('a')) return; if (last - st.clickT > 2.5) st.clickT = last; });
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
+ 
